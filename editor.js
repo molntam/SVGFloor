@@ -1,10 +1,12 @@
+import {initGuides} from './guides.js?v=7a755e4337';
+import {ancestry,subtree,moveLayer,usable} from './layers.js?v=11c0d3e60e';
 import {icon} from './icons.js?v=f067f74fa7';
-import {blank,names,uid,create,palette,add,sub,bounds,center,number,esc,length,round,asUnit,label,isLinear,lineEnds,lineBetween,vector,rotate,unitNames,scales,normalize,paperSize} from './geometry.js?v=768a7599a0';
-import {demo} from './symbols.js?v=f0176b138e';
-import {exportSvg} from './render.js?v=a51df8d430';
-import {download,store,readProject,readSVG,separateArt,makePNG,printPlan} from './files.js?v=a3a008b0ea';
-import {Board} from './canvas.js?v=2da380ea00';
-import {$,tools,initUI,btn,action,menu,title,field,input,row,inspector,layerList,library,shortcuts} from './ui.js?v=6f1fcd3b3f';
+import {blank,names,uid,create,palette,add,sub,bounds,center,number,esc,length,round,asUnit,label,isLinear,lineEnds,lineBetween,vector,rotate,unitNames,scales,normalize,paperSize,sides,sideNames,sideKeys,toggleSide} from './geometry.js?v=f175c62924';
+import {demo} from './symbols.js?v=fcb2d2accc';
+import {exportSvg} from './render.js?v=d50e5da30e';
+import {download,store,readProject,readSVG,importLayers,separateArt,makePNG,printPlan} from './files.js?v=43cd4e63fe';
+import {Board} from './canvas.js?v=91a83783e6';
+import {$,tools,initUI,btn,action,menu,title,field,input,row,inspector,layerList,library,shortcuts,sideButtons,unitSelect} from './ui.js?v=50eb95296b';
 
 const modal=$('#modal'),flyout=$('#flyout'),tip=$('#tip');
 const unitsList=u=>'<select name="unit">'+Object.entries(unitNames).map(([v,n])=>`<option value="${v}" ${v===u?'selected':''}>${n}</option>`).join('')+'</select>';
@@ -17,15 +19,15 @@ let noticeTimer,tipTimer;
 
 class Editor {
   constructor(d) {
-    this.saveVersion=0;this.d=d;this.ids=[];this.tool='select';this.expanded=new Set();this.clipboard=[];
+    this.saveVersion=0;this.d=initGuides(d);this.ids=[];this.tool='select';this.expanded=new Set();this.clipboard=[];
     this.undo=[];this.redo=[];this.board=new Board(this);
     this.bind();this.load(d);
   }
   get chosen(){return this.d.objects.filter(o=>this.ids.includes(o.id));}
-  editable(o){const l=this.d.layers.find(l=>l.id===o.layer);return !!l&&!l.hidden&&!l.locked;}
+  editable(o){const l=this.d.layers.find(l=>l.id===o.layer);return usable(this.d.layers,l);}
   load(d){
-    this.board.cancel();this.d=d;this.active=(d.layers.find(l=>l.name==='Furniture')||d.layers.find(l=>!l.hidden&&!l.locked)||d.layers[0]).id;
-    this.ids=[];this.expanded.clear();this.undo=[];this.redo=[];this.snapshot=JSON.stringify(d);
+    this.board.rulers.cancel();this.board.rulers.selected=null;this.board.cancel();this.d=initGuides(d);this.active=(d.layers.find(l=>l.name==='Furniture'&&usable(d.layers,l))||d.layers.find(l=>usable(d.layers,l))||d.layers[0]).id;
+    this.ids=[];this.expanded.clear();d.layers.forEach(l=>{if(l.parent)this.expanded.add(l.parent);});this.undo=[];this.redo=[];this.snapshot=JSON.stringify(d);
     this.use('select');this.board.fit();this.refresh();this.persist();
   }
   async persist(explicit=false) {
@@ -86,12 +88,16 @@ class Editor {
     $('#layers').innerHTML=layerList(this.d,this.active,this.expanded,this.ids);
   }
   select(ids){
+    if(ids.length)this.board.rulers.deselect();
     this.ids=ids;
-    if(this.chosen.length)this.active=this.chosen.at(-1).layer;
+    if(this.chosen.length){
+      this.active=this.chosen.at(-1).layer;
+      ancestry(this.d.layers,this.d.layers.find(l=>l.id===this.active)).forEach(l=>this.expanded.add(l.id));
+    }
     this.sidebar();this.board.overlay();
   }
   use(tool){
-    this.board.cancel();this.tool=tool;
+    this.board.rulers.deselect();this.board.cancel();this.tool=tool;
     if(tool!=='calibrate'&&tool!=='hand'&&tool!=='select')this.select([]);
     const hint={rect:'Click to enter dimensions or drag to draw',ellipse:'Click to enter dimensions or drag to draw',line:'Click for length and angle or drag to draw',wall:'Click to set wall length and thickness or drag to draw',text:'Click to place a text label',path:'Click to add points · Close at the first point or press Enter',dimension:'Pick two points or drag to measure',calibrate:'Mark two points a known distance apart',furniture:'Click to place · Esc to cancel',hand:'Drag to pan · V to select'}[tool];
     $('#hint').textContent=hint||'';$('#hint').hidden=!hint;
@@ -104,7 +110,7 @@ class Editor {
   }
   available(){
     const l=this.d.layers.find(l=>l.id===this.active);
-    if (l.locked||l.hidden){this.notice('Select an unlocked, visible layer to draw.');return false;}
+    if (!usable(this.d.layers,l)){this.notice('Select an unlocked, visible layer to draw.');return false;}
     return true;
   }
   add(o){
@@ -152,7 +158,7 @@ class Editor {
       if(suffix&&/^(m|mm|cm|in|ft)$/.test(suffix.textContent))suffix.hidden=/[a-z"′″']/i.test(el.value);
     };
     form.addEventListener('input',e=>hideRedundantUnit(e.target));
-    const f=form.querySelector('input:not([type=hidden])');
+    const f=form.querySelector('input:not([type=hidden]):not([type=checkbox])');
     if(f){f.focus();f.select();}
     return form;
   }
@@ -169,6 +175,7 @@ class Editor {
       '<div class="grid2">'+measure('w',linear?'Length':'Width',old?.w||2)+
       (linear?'<label>Angle'+field('angle',old?.angle!==undefined?round(old.angle,4):0,'°')+'</label>':measure('h','Height',old?.h||1))+'</div>';
     if(type==='rect'||type==='ellipse')html+='<label class="dimOption"><input type="checkbox" name="showDimensions">Show dimensions on plan</label>';
+    if(type==='dimension')html+='<label class="gap">Measurement unit'+unitSelect('unit',old?.unit,u)+'</label>';
     if(type==='wall')html+='<div class="gap">'+measure('strokeWidth','Thickness',old?.strokeWidth||.16)+'</div>';
     html+='<div class="small gap">Scale 1:'+this.d.scale+' · Use '+u+' or type a unit like 80 cm.</div><div class="small" id="onPaper"></div>';
     const form=this.dialog((old?'Edit ':'')+names[type],text?'Type':linear?'Ruler':type==='ellipse'?'Circle':'Square',html,old?'Apply':'Create',data=>{
@@ -184,8 +191,10 @@ class Editor {
         if(linear){
           values=lineBetween(a,add(a,vector(w,number(data.angle))));
           if(type==='wall')values.strokeWidth=length(data.strokeWidth,u);
+          if(type==='dimension')values.unit=data.unit==='auto'?undefined:data.unit;
         }else values={x:a.x,y:a.y,w,h:length(data.h,u),showDimensions:!!data.showDimensions,size:old?.size||this.board.dimensionStyle().size};
       }
+      if(type==='rect'||type==='ellipse')values.sides=data.showDimensions?(old?.showDimensions?{...sides(old)}:{top:'auto',left:'auto'}):{};
       if(old){Object.assign(old,values);this.changed();}
       else this.add(create(type,this.active,values));
     });
@@ -214,7 +223,14 @@ class Editor {
       if(g<.00001)throw Error('Use grid spacing of at least 0.01 mm.');
       this.d.grid=g;
     }else if(o){
-      if(['x','y','w','h','angle','size','offset','strokeWidth'].includes(key)){
+      if(key.startsWith('side-')||key==='unit'||key==='areaUnit'){
+        if(val!=='auto'&&!Object.hasOwn(unitNames,val))return;
+        if(key.startsWith('side-'))o.sides={...sides(o),[key.slice(5)]:val};
+        else if(val==='auto')delete o[key];
+        else o[key]=val;
+        this.changed();return;
+      }
+      if(['x','y','w','h','angle','size','offset','strokeWidth','dimSize'].includes(key)){
         const n=key==='angle'?number(val):length(val,u,['x','y','offset','strokeWidth'].includes(key));
         if(key==='strokeWidth'&&n<0)throw Error('Stroke width cannot be negative.');
         if(isLinear(o)&&['x','y','angle','w'].includes(key)){
@@ -268,6 +284,7 @@ class Editor {
         const w=child.w*k,h=child.h*k;
         const out={...child,layer:o.layer,x:pt.x-w/2,y:pt.y-h/2,w,h,angle:child.angle+o.angle,opacity:child.opacity*o.opacity,strokeWidth:child.strokeWidth*k};
         if(child.size)out.size=child.size*k;
+        if(child.dimSize)out.dimSize=child.dimSize*k;
         if(child.offset)out.offset=child.offset*k;
         return out;
       });
@@ -309,20 +326,36 @@ class Editor {
         this.load(d);this.notice('Opened as a new local project');return;
       }
       const art=readSVG(text,this.d.scale),u=this.d.unit,name=file.name.replace(/\.svg$/i,'').slice(0,80)||'Imported plan';
-      const html='<p class="small">'+esc(file.name)+'</p><label>Import into<select name="mode"><option value="new">New plan</option><option value="place">Current plan as a new layer</option></select></label>'+
+      const roots=art.layers.filter(l=>!l.parent).length,nested=art.layers.length-roots;
+      const layerChoice=roots?'<label class="dimOption"><input type="checkbox" name="layers" checked>Preserve '+art.layers.length+' SVG layer'+(art.layers.length===1?'':'s')+(nested?' ('+nested+' nested)':'')+'</label>':'';
+      const html='<p class="small">'+esc(file.name)+'</p><label>Import into<select name="mode"><option value="new">New plan</option><option value="place">Current plan</option></select></label>'+layerChoice+
         '<div class="grid2 gap"><label>Source scale'+scaleList(art.scale)+'</label><label>Real width'+field('w',asUnit(art.width,u),u)+'</label></div>'+
-        '<div class="gap small" id="importSize"></div><p class="small gap">Set the source scale or enter the real width. You can also calibrate from two points after importing.</p>'+
+        '<div class="gap small" id="importSize"></div><p class="small gap">Check the scale or enter a known width before importing. For two-point calibration, import as one object.</p>'+esc(art.layerError)+''+
         (art.stripped?'<p class="small">Some unsupported elements were removed. Only vector content and local references are kept.</p>':'');
       const form=this.dialog('Import SVG','Upload',html,'Import',data=>{
         const w=length(data.w,u),h=w*art.height/art.width,s=scaleNumber(data.scale);
         const fresh=data.mode==='new',doc=fresh?blank(name,s,u):this.d;
-        const l={id:uid(),name,color:palette[0]};
-        if(fresh)doc.layers=[l];else doc.layers.unshift(l);
         const pt=fresh?{x:0,y:0}:this.board.toWorld(this.board.middle());
-        const item=create('art',l.id,{name,w,h,x:fresh?0:pt.x-w/2,y:fresh?0:pt.y-h/2,view:art.view,markup:art.markup,strokeWidth:0});
-        doc.objects.push(item);
-        if(fresh)this.load(doc);else{this.use('select');this.changed();}
-        this.select([item.id]);this.board.fit();
+        const frame={x:fresh?0:pt.x-w/2,y:fresh?0:pt.y-h/2,w,h};
+        let incoming;
+        if(data.layers)incoming=importLayers(art,frame);
+        else{
+          const l={id:uid(),name,color:palette[0]};
+          incoming={layers:[l],objects:[create('art',l.id,{name,...frame,view:art.view,markup:art.markup,strokeWidth:0})]};
+        }
+        if(fresh){
+          Object.assign(doc,incoming,{sheet:frame});
+          this.load(doc);
+        }else{
+          doc.layers.unshift(...incoming.layers);doc.objects.push(...incoming.objects);
+          this.use('select');this.ids=[];
+          incoming.layers.forEach(l=>{if(l.parent)this.expanded.add(l.parent);});
+          this.active=incoming.layers.find(l=>usable(doc.layers,l))?.id||this.active;
+          this.changed();
+        }
+        if(!data.layers)this.select([incoming.objects[0].id]);
+        else this.notice('Imported '+incoming.layers.length+' layers'+(nested?' including '+nested+' nested layers':''));
+        this.board.fit();
       });
       const update=e=>{
         try{
@@ -337,7 +370,7 @@ class Editor {
   }
   context(e,id){
     const o=this.d.objects.find(o=>o.id===id);
-    if(o&&this.editable(o)&&!this.ids.includes(id))this.select([id]);
+    if(o&&this.editable(o)&&(!this.ids.includes(id)||this.ids.length!==1&&e.target.closest('[data-side]')))this.select([id]);
     this.pastePoint=this.board.toWorld(this.board.local(e));
     const a=this.chosen;
     const items=a.length?[
@@ -346,13 +379,29 @@ class Editor {
       ['rotate','Rotate 90°','RotateCw','R'],['front','Bring to front','ArrowUpToLine'],['back','Send to back','ArrowDownToLine'],null,['delete','Delete','Trash2','Del']
     ]:[['selectAll','Select all','SquareDashed','Ctrl+A'],['fit','Fit to view','Maximize','0'],['import','Import SVG','Upload']];
     if(this.clipboard.length)items.unshift(['pasteHere','Paste here','Clipboard']);
-    this.pop({x:e.clientX,y:e.clientY},menu(items));
+    const side=e.target.closest('[data-side]')?.dataset.side;
+    if(side&&o){this.unitMenu(o,side,e);return;}
+    let panel='';
+    if(a.length===1){
+      if(a[0].type==='dimension')items.unshift(['dimensionUnit','Measurement unit','Ruler'],null);
+      else if(sideKeys(a[0]).length)panel='<div class="contextSides">'+sideButtons(a[0])+'</div><hr>';
+    }
+    this.pop({x:e.clientX,y:e.clientY},panel+menu(items));
+  }
+  unitMenu(o,side,at){
+    this.select([o.id]);
+    const current=(side?sides(o)[side]:o.unit)||'auto';
+    const choices=[['auto','Use plan unit ('+this.d.unit+')'],...Object.entries(unitNames)].map(([key,name])=>
+      ['measureUnit:'+key+':'+(side||''),name,null,null,key===current]);
+    if(side)choices.push(null,['side:'+side,'Remove measurement','Trash2']);
+    this.pop({x:at.clientX,y:at.clientY},menu(choices));
   }
   layerOptions(l,anchor){
     this.pop(anchor,menu([['renameLayer:'+l.id,'Rename layer','Pencil'],['raise:'+l.id,'Move layer up','ChevronUp'],['lower:'+l.id,'Move layer down','ChevronDown'],['deleteLayer:'+l.id,'Delete layer','Trash2']]));
   }
   async command(cmd,anchor){
-    const [key,arg]=cmd.split(':'),d=this.d,b=this.board,chosen=this.chosen,o=chosen[0],layers=d.layers,l=layers.find(l=>l.id===arg);
+    const pos=anchor?.getBoundingClientRect();
+    const [key,arg,subkey]=cmd.split(':'),d=this.d,b=this.board,chosen=this.chosen,o=chosen[0],layers=d.layers,l=layers.find(l=>l.id===arg);
     const unselected=()=>d.objects.filter(o=>!this.ids.includes(o.id));
     const at=anchor||$('#project');
     const popup=items=>this.pop(at,menu(items));
@@ -388,7 +437,16 @@ class Editor {
         this.dialog('Delete local plan?','Trash2','<p>This will permanently remove the saved copy from this browser.</p>','Delete',()=>store('delete',arg).then(()=>this.openPlans()));break;
       case 'save':await this.persist(true);break;
       case 'projectFile':this.projectFile();break;
-      case 'export':popup([['svg','Export SVG','FileImage'],['png','Export PNG','Image'],['print','Print at scale','Printer'],null,['projectFile','Download project','FileDown']]);break;
+      case 'export':popup([['pdf','Export PDF','FileText'],['svg','Export SVG','FileImage'],['png','Export PNG','Image'],['print','Print at scale','Printer'],null,['projectFile','Download project','FileDown']]);break;
+      case 'pdf':{
+        const page=exportSvg(d),name=d.name;
+        this.notice('Preparing PDF…');
+        const {makePDF}=await import('./pdf.js?v=ee55e1a147');
+        const output=await makePDF(page);
+        download(output.data,'application/pdf',name+'.pdf');
+        this.notice((output.vector?'Vector PDF':'Image PDF for complex SVG artwork')+' · '+round(page.mmW,2)+' × '+round(page.mmH,2)+' mm');
+        break;
+      }
       case 'svg':download(exportSvg(d).svg,'image/svg+xml',d.name+'.svg');break;
       case 'png':await makePNG(exportSvg(d),d.name);break;
       case 'print':{
@@ -398,6 +456,12 @@ class Editor {
       case 'import':this.chooseFile(true);break;
       case 'openFile':this.chooseFile();break;
       case 'calibrate':this.use('calibrate');break;
+      case 'guides':b.rulers.options(at);break;
+      case 'newGuide':b.rulers.edit(arg);break;
+      case 'editGuide':{const g=d.guides.find(a=>a.id===arg);if(g)b.rulers.edit(g.axis,g);break;}
+      case 'deleteGuide':modal.close();b.rulers.remove(arg);break;
+      case 'guideToggle':d[arg]=!d[arg];b.rulers.selected=null;this.changed();break;
+      case 'clearGuides':d.guides=[];b.rulers.selected=null;this.changed();break;
       case 'fit':b.fit();break;
       case 'in':b.zoom(b.v.z*1.25);break;
       case 'out':b.zoom(b.v.z/1.25);break;
@@ -409,6 +473,11 @@ class Editor {
       case 'setScale':this.setScale(+arg);break;
       case 'units':popup(Object.entries(unitNames).map(([v,name])=>['unit:'+v,name,null,null,v===d.unit]));break;
       case 'unit':d.unit=arg;this.changed();break;
+      case 'side':if(o&&chosen.length===1&&o.type!=='dimension'){
+        toggleSide(o,arg,b.dimensionStyle().size);this.changed();
+      }break;
+      case 'dimensionUnit':if(o)this.unitMenu(o,null,{clientX:pos?.left||100,clientY:pos?.top||100});break;
+      case 'measureUnit':this.updateProperty(subkey?'side-'+subkey:'unit',arg);break;
       case 'toggle':{
         const target=['showArea','showDimensions','bold'].includes(arg)?o:d;
         if(['showArea','showDimensions'].includes(arg)&&!o.size)o.size=b.dimensionStyle().size;
@@ -417,7 +486,7 @@ class Editor {
       case 'help':this.dialog('Keyboard shortcuts','Keyboard',shortcuts());break;
       case 'undo':this.history(true);break;
       case 'redo':this.history(false);break;
-      case 'select':this.use('select');this.select([arg]);break;
+      case 'select':this.use('select');this.select([arg]);$('#sections').scrollTop=0;break;
       case 'selectAll':this.use('select');this.select(d.objects.filter(o=>this.editable(o)).map(o=>o.id));break;
       case 'deselect':this.use('select');this.select([]);break;
       case 'copy':case 'cut':
@@ -436,7 +505,9 @@ class Editor {
         });this.changed();break;
       }
       case 'flipX':case 'flipY':if(o){o[key]=!o[key];this.changed();}break;
-      case 'front':case 'back':d.objects=key==='front'?[...unselected(),...chosen]:[...chosen,...unselected()];this.changed();break;
+      case 'front':case 'back':
+        chosen.forEach(o=>{if(key==='front')delete o.slot;else o.slot=0;});
+        d.objects=key==='front'?[...unselected(),...chosen]:[...chosen,...unselected()];this.changed();break;
       case 'align':this.align(+arg);break;
       case 'group':this.group();break;
       case 'ungroup':this.ungroup();break;
@@ -444,11 +515,11 @@ class Editor {
       case 'expand':if(this.expanded.has(arg))this.expanded.delete(arg);else this.expanded.add(arg);this.sidebar();break;
       case 'visible':case 'lock':{
         const prop=key==='visible'?'hidden':'locked';l[prop]=!l[prop];
-        if(this.active===arg&&l[prop])this.active=layers.find(a=>!a.hidden&&!a.locked)?.id||arg;
+        if(!usable(layers,layers.find(a=>a.id===this.active)))this.active=layers.find(a=>usable(layers,a))?.id||arg;
         this.changed();break;
       }
-      case 'moveLayer':popup(layers.filter(l=>!l.hidden&&!l.locked).map(l=>['toLayer:'+l.id,l.name,null,null,o?.layer===l.id]));break;
-      case 'toLayer':chosen.forEach(a=>a.layer=arg);this.active=arg;this.changed();break;
+      case 'moveLayer':popup(layers.filter(l=>usable(layers,l)).map(l=>['toLayer:'+l.id,l.name,null,null,o?.layer===l.id]));break;
+      case 'toLayer':chosen.forEach(a=>{a.layer=arg;delete a.slot;});this.active=arg;this.changed();break;
       case 'layerOptions':this.layerOptions(l,at);break;
       case 'addLayer':
         this.dialog('New layer','Layers','<label>Layer name'+input('name','Layer '+(layers.length+1))+'</label>','Add layer',data=>{
@@ -458,13 +529,13 @@ class Editor {
         });break;
       case 'renameLayer':confirmRename(l.name,'Rename layer',v=>l.name=v);break;
       case 'deleteLayer':
-        if(layers.length<2)throw Error('Keep at least one layer.');
-        this.dialog('Delete layer?','Trash2','<p>Remove '+esc(l.name)+' and all its objects?</p>','Delete',()=>{
-          d.layers=layers.filter(a=>a!==l);d.objects=d.objects.filter(o=>o.layer!==arg);this.changed();
+        if(subtree(layers,l).length===layers.length)throw Error('Keep at least one layer.');
+        this.dialog('Delete layer?','Trash2','<p>Remove '+esc(l.name)+' and all its nested layers and objects?</p>','Delete',()=>{
+          const removed=new Set(subtree(layers,l).map(a=>a.id));
+          d.layers=layers.filter(a=>!removed.has(a.id));d.objects=d.objects.filter(o=>!removed.has(o.layer));this.changed();
         });break;
       case 'raise':case 'lower':{
-        const i=layers.indexOf(l),j=i+(key==='raise'?-1:1);
-        if(layers[j]){[layers[i],layers[j]]=[layers[j],layers[i]];this.changed();}
+        d.layers=moveLayer(layers,l,key==='raise'?-1:1);this.changed();
         break;
       }
     }
@@ -537,7 +608,13 @@ class Editor {
       if(ctrl&&k==='s'){e.preventDefault();e.target.blur();this.run(e.shiftKey?'projectFile':'save');}
       return;
     }
+    if(b.rulers.drag){if(k==='escape')b.rulers.cancel();return;}
+    if(ctrl&&k===';'){e.preventDefault();this.run('guideToggle:'+(e.altKey?'lockGuides':'showGuides'));return;}
+    const guide=b.rulers.selected&&this.d.guides.find(g=>g.id===b.rulers.selected);
+    if(guide&&(k==='delete'||k==='backspace')){e.preventDefault();b.rulers.remove(guide.id);return;}
+    if(guide&&k==='enter'){e.preventDefault();b.rulers.edit(guide.axis,guide);return;}
     if(k==='escape'){
+      b.rulers.deselect();
       if(!flyout.hidden){this.closeMenu();return;}
       if(b.drag){b.cancel();this.sidebar();return;}
       this.use('select');this.select([]);return;

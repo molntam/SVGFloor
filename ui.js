@@ -1,6 +1,7 @@
+import {ancestry,usable} from './layers.js?v=11c0d3e60e';
 import {icon} from './icons.js?v=f067f74fa7';
-import {esc,round,asUnit,label,formatArea,polygonArea,isLinear,unitNames,names,bounds,lineEnds} from './geometry.js?v=768a7599a0';
-import {symbols} from './symbols.js?v=f0176b138e';
+import {esc,round,asUnit,label,formatArea,polygonArea,isLinear,unitNames,names,bounds,lineEnds,sides,sideNames,sideKeys} from './geometry.js?v=f175c62924';
+import {symbols} from './symbols.js?v=fcb2d2accc';
 export const $=s=>document.querySelector(s);
 export const tools=[
   ['select','MousePointer2','Selection','V'],['hand','Hand','Hand','H'],null,
@@ -29,9 +30,33 @@ export function settings(d) {
     row('Grid size',field('grid',asUnit(d.grid,d.unit),d.unit,'','Grid size'))+
     '<hr>'+toggle('showGrid',d.showGrid,'Show grid','Grid3X3')+
     toggle('snapGrid',d.snapGrid,'Snap to grid','Magnet')+
-    toggle('snapObjects',d.snapObjects,'Snap to objects','Scan');
+    toggle('snapObjects',d.snapObjects,'Snap to objects','Scan')+
+    '<button class="guidesRow" data-cmd="guides" title="Drag blue guides from the top or left ruler">'+icon('Ruler',16)+'Guides<span class="space"></span><small>'+(d.guides?.length||0)+'</small>'+icon('ChevronDown',14)+'</button>';
 }
 const colorField=(key,c)=>`<div class="field"><input type="color" aria-label="${key} color" data-key="${key}" value="${c==='none'?'#ffffff':c}"><input data-key="${key}" aria-label="${key} value" value="${c==='none'?'None':c.toUpperCase()}" maxlength="7"></div>`;
+export function sideButtons(o) {
+  const controls=sideKeys(o).map(side=>{
+    const checked=Object.hasOwn(sides(o),side);
+    return `<button data-cmd="side:${side}" title="${checked?'Remove':'Add'} ${side} measurement" aria-pressed="${checked}"><i class="edge ${side}"></i>${sideNames[side]}</button>`;
+  });
+  return '<div class="measureTools"><div class="heading">Measurements</div><div class="edgeButtons">'+controls.join('')+'</div></div>';
+}
+export function unitSelect(key,selected,unit,squared=false) {
+  const suffix=squared?'²':'';
+  return '<select aria-label="'+esc(key.replace('side-','')+' measurement unit')+'" data-key="'+key+'" name="'+key+'">'+
+    '<option value="auto">Plan ('+unit+suffix+')</option>'+
+    Object.keys(unitNames).map(u=>'<option value="'+u+'" '+(u===selected?'selected':'')+'>'+u+suffix+'</option>').join('')+'</select>';
+}
+function measurements(o,d) {
+  if(o.type==='dimension')return row('Unit',unitSelect('unit',o.unit,d.unit));
+  let html=sideButtons(o);
+  for(const [key,unit] of Object.entries(sides(o))){
+    html+=row(sideNames[key]+' unit',unitSelect('side-'+key,unit,d.unit));
+  }
+  if(Object.keys(sides(o)).length)html+=row('Label size',field('dimSize',asUnit(o.dimSize||o.size||.22,d.unit),d.unit,'','Measurement label size'));
+  if(o.showArea||o.area!=null)html+=row('Area unit',unitSelect('areaUnit',o.areaUnit,d.unit,true));
+  return html;
+}
 export function inspector(d,chosen) {
   if (!chosen.length) return settings(d);
   const single=chosen.length===1,o=single?chosen[0]:bounds(chosen),u=d.unit;
@@ -48,8 +73,8 @@ export function inspector(d,chosen) {
     html+=field('angle',round(o.angle,3),'°','↻','Rotation')+'</div>';
     if (o.type==='dimension') html+=row('Line offset',value('offset',o.offset||0))+row('Text size',value('size',o.size));
     const area=polygonArea(o);
-    if(area!==null) html+='<div class="meta">Area<strong>'+formatArea(area,u)+'</strong></div>'+toggle('showArea',o.showArea,'Label area');
-    if(['rect','ellipse'].includes(o.type)) html+=toggle('showDimensions',o.showDimensions,'Show dimensions');
+    if(area!==null) html+='<div class="meta">Area<strong>'+formatArea(area,o.areaUnit||u)+'</strong></div>'+toggle('showArea',o.showArea,'Label area');
+    html+=measurements(o,d);
     if(o.type==='text'&&o.area!=null) html+=row('Area label',field('area',o.area,'m²'));
     if (o.type==='text') html+=toggle('bold',o.bold,'Bold');
     html+='<hr>';
@@ -71,17 +96,24 @@ export function inspector(d,chosen) {
   return html;
 }
 export function layerList(d,active,expanded,selected) {
-  return title('Layers','Layers',btn('addLayer','Plus','Add layer'))+d.layers.map(l=>{
-    const opened=expanded.has(l.id);
-    let html=`<div class="layer ${active===l.id?'active':''}" data-layer="${l.id}">
-      ${btn('expand:'+l.id,opened?'ChevronDown':'ChevronRight','Show objects')}
-      <button class="name ${l.hidden?'faded':''}" data-cmd="active:${l.id}" title="Select layer · Double-click for options">${swatch(l.color)}<span>${esc(l.name)}</span></button>
+  const counts=new Map();
+  for(const l of d.layers)if(l.parent)counts.set(l.parent,(counts.get(l.parent)||0)+1);
+  return title('Layers','Layers','<small class="layerCount">'+d.layers.length+'</small>'+btn('addLayer','Plus','Add layer'))+d.layers.map(l=>{
+    const parents=ancestry(d.layers,l);
+    if(parents.some(p=>!expanded.has(p.id)))return '';
+    const opened=expanded.has(l.id),nested=counts.get(l.id);
+    const indent=Math.min(5,parents.length)*13,muted=parents.some(a=>a.locked||a.hidden);
+    const fullName=esc(l.name);
+    const indentStyle='style="--indent:'+indent+'px"';
+    let html=`<div class="layer ${active===l.id?'active':''}" data-layer="${l.id}" ${indentStyle}>
+      ${btn('expand:'+l.id,opened?'ChevronDown':'ChevronRight',nested?'Show nested layers':'Show objects')}
+      <button class="name ${l.hidden||muted?'faded':''}" data-cmd="active:${l.id}" title="${fullName} · Layer options on right-click">${swatch(l.color)}<span>${fullName}</span>${nested?'<small>'+nested+'</small>':''}</button>
       ${btn('visible:'+l.id,l.hidden?'EyeOff':'Eye',l.hidden?'Show layer':'Hide layer',l.hidden?'':'vis')}
       ${btn('lock:'+l.id,l.locked?'Lock':'LockOpen',l.locked?'Unlock layer':'Lock layer',l.locked?'toggled':'')}
     </div>`;
     if(opened) {
-      html+='<div class="layer child"><button class="name" data-cmd="layerOptions:'+l.id+'">'+icon('Settings2',14)+'Layer options</button></div>';
-      html+=d.objects.filter(o=>o.layer===l.id).reverse().map(o=>`<div class="layer child ${selected.includes(o.id)?'active':''}"><button ${l.hidden||l.locked?'disabled':''} class="name" data-cmd="select:${o.id}">${icon(typeIcons[o.type],14)}<span>${esc(o.name)}</span></button></div>`).join('');
+      html+='<div class="layer child" '+indentStyle+'><button class="name" data-cmd="layerOptions:'+l.id+'">'+icon('Settings2',14)+'Layer options</button></div>';
+      html+=d.objects.filter(o=>o.layer===l.id).reverse().map(o=>`<div class="layer child ${selected.includes(o.id)?'active':''}" ${indentStyle}><button ${!usable(d.layers,l)?'disabled':''} class="name" title="${esc(o.name)}" data-cmd="select:${o.id}">${icon(typeIcons[o.type],14)}<span>${esc(o.name)}</span></button></div>`).join('');
     }
     return html;
   }).join('');
@@ -94,5 +126,5 @@ export function library() {
     `<button data-cmd="symbol:${id}"><svg viewBox="-4 -4 ${w*100+8} ${h*100+8}">${d}</svg>${esc(name)}</button>`).join('')+'</div>';
 }
 export function shortcuts(){
-  return [['Select / pan','V / H or Space'],['Wall / rectangle / ellipse','W / M / L'],['Line / pen / text','\\ / P / T'],['Dimension / furniture','D / F'],['Enter exact dimensions','Click once with tool'],['Constrain / ignore snaps','Shift / Alt'],['Add to selection','Shift + click'],['Move / larger step','Arrows / Shift + arrows'],['Duplicate / rotate 90°','Ctrl + D / R'],['Copy, cut, paste','Ctrl + C, X, V'],['Group / ungroup','Ctrl + G / Ctrl + Shift + G'],['Undo / redo','Ctrl + Z / Ctrl + Shift + Z'],['Grid / fit view','G / 0'],['Zoom','Wheel or + / −'],['Save / open / import','Ctrl + S / O / I'],['Finish pen / cancel','Enter / Esc']].map(([a,b])=>`<div class="keys">${a}<kbd>${b}</kbd></div>`).join('')+'<p class="gap small">On Mac, use ⌘ in place of Ctrl. Right-click a layer for more options. Double-click a shape to edit its measurements.</p>';
+  return [['Select / pan','V / H or Space'],['Wall / rectangle / ellipse','W / M / L'],['Line / pen / text','\\ / P / T'],['Dimension / furniture','D / F'],['Enter exact dimensions','Click once with tool'],['Constrain / ignore snaps','Shift / Alt'],['Add to selection','Shift + click'],['Move / larger step','Arrows / Shift + arrows'],['Duplicate / rotate 90°','Ctrl + D / R'],['Copy, cut, paste','Ctrl + C, X, V'],['Group / ungroup','Ctrl + G / Ctrl + Shift + G'],['Undo / redo','Ctrl + Z / Ctrl + Shift + Z'],['Grid / fit view','G / 0'],['New guide','Drag from ruler'],['Show or hide guides','Ctrl + ;'],['Edit a guide','Double-click'],['Snap guide to grid','Shift + drag'],['Zoom','Wheel or + / −'],['Save / open / import','Ctrl + S / O / I'],['Finish pen / cancel','Enter / Esc']].map(([a,b])=>`<div class="keys">${a}<kbd>${b}</kbd></div>`).join('')+'<p class="gap small">On Mac, use ⌘ in place of Ctrl. Right-click a layer for more options. Double-click a shape to edit its measurements.</p>';
 }

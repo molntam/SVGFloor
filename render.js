@@ -1,9 +1,10 @@
-import {esc,label,round,units,normalize,center,paperSize,bounds,formatArea,polygonArea,fitStep,dimensionSize} from './geometry.js?v=768a7599a0';
-import {symbolSVG} from './symbols.js?v=f0176b138e';
+import {paintTree} from './layers.js?v=11c0d3e60e';
+import {esc,label,round,units,normalize,center,paperSize,bounds,formatArea,polygonArea,fitStep,dimensionSize,sides,sideLayout} from './geometry.js?v=f175c62924';
+import {symbolSVG} from './symbols.js?v=fcb2d2accc';
 export const ns='http://www.w3.org/2000/svg';
 export const nsHeader='xmlns="'+ns+'" xmlns:xlink="http://www.w3.org/1999/xlink"';
-export const transform=o=>`translate(${o.x} ${o.y}) rotate(${o.angle} ${o.w/2} ${o.h/2})`+
-  (o.flipX||o.flipY?` translate(${o.flipX?o.w:0} ${o.flipY?o.h:0}) scale(${o.flipX?-1:1} ${o.flipY?-1:1})`:'');
+export const transform=o=>`translate(${o.x} ${o.y}) rotate(${o.angle} ${o.w/2} ${o.h/2})`;
+const flip=o=>(o.flipX||o.flipY?` translate(${o.flipX?o.w:0} ${o.flipY?o.h:0}) scale(${o.flipX?-1:1} ${o.flipY?-1:1})`:'');
 const font='font-family="Arial, Helvetica, sans-serif" text-anchor="middle"';
 function dimension(o,unit,edit,scaleFactor) {
   const {w,stroke,strokeWidth}=o, d=o.offset||0, s=o.size||.23, sign=d>=0?1:-1, t=s*.42;
@@ -32,11 +33,11 @@ export function shape(o,u,edit=false,scaleFactor=1) {
     result=`<path d="M0 0H${w}" ${attrs}/>`;
     if (edit) result+=`<path d="M0 0H${w}" fill="none" stroke="transparent" stroke-width="12" vector-effect="non-scaling-stroke"/>`;
   }
-  if (type==='dimension') result=dimension(o,u,edit,scaleFactor);
+  if (type==='dimension') result=dimension(o,o.unit||u,edit,scaleFactor);
   if (type==='text') {
     const s=o.size||.26, hasArea=Number.isFinite(o.area);
     result=`<text ${font} fill="${o.fill}" font-size="${s}" font-weight="${o.bold?700:400}" x="${w/2}" y="${h/2+s*(hasArea?-.3:.35)}">${esc(o.text)}</text>`;
-    if (hasArea) result+=`<text ${font} fill="#647287" font-size="${s*.81}" x="${w/2}" y="${h/2+s}">${formatArea(o.area,u)}</text>`;
+    if (hasArea) result+=`<text ${font} fill="#647287" font-size="${s*.81}" x="${w/2}" y="${h/2+s}">${formatArea(o.area,o.areaUnit||u)}</text>`;
   }
   if (type==='symbol') result=symbolSVG(o);
   if (type==='art') {
@@ -44,37 +45,43 @@ export function shape(o,u,edit=false,scaleFactor=1) {
     result=`<g transform="scale(${w/bw} ${h/bh}) translate(${-x} ${-y})">${o.markup.replaceAll('sf_local_',o.id+'_')}</g>`;
   }
   if (type==='group') result=`<g transform="scale(${w/o.baseW} ${h/o.baseH})">${o.children.map(child=>item(child,u,false,scaleFactor*w/o.baseW)).join('')}</g>`;
-  if (o.showDimensions && ['rect','ellipse'].includes(type)) {
-    const s=dimensionSize(o),style={stroke:'#425572',strokeWidth:s/14,size:s,offset:-s*2.35};
-    result+=dimension({...style,w,angle:o.angle},u,false,scaleFactor);
-    result+='<g transform="translate(0 '+h+') rotate(-90)">'+dimension({...style,w:h,angle:o.angle-90},u,false,scaleFactor)+'</g>';
+  if(o.flipX||o.flipY)result='<g transform="'+flip(o)+'">'+result+'</g>';
+  for(const [side,unit] of Object.entries(sides(o))){
+    const {x,y,rotation,length,size,offset}=sideLayout(o,side);
+    const style={stroke:'#425572',strokeWidth:size/14,size,offset,w:length,angle:o.angle+rotation};
+    const control=edit?'data-side="'+side+'"':'';
+    result+='<g '+control+' transform="translate('+x+' '+y+') rotate('+rotation+')">'+
+      dimension(style,unit==='auto'?u:unit,edit,scaleFactor)+'</g>';
   }
   if (o.showArea && polygonArea(o)!==null) {
-    const text=formatArea(polygonArea(o)*scaleFactor**2,u),size=Math.min(dimensionSize(o),w/(text.length*.62));
+    const text=formatArea(polygonArea(o)*scaleFactor**2,o.areaUnit||u),size=Math.min(dimensionSize(o),w/(text.length*.62));
     result+=`<text ${font} fill="#22304a" font-size="${size}" x="${w/2}" y="${h/2+size*.35}">${text}</text>`;
   }
-  if (edit && ['art','text','symbol','group'].includes(type)) result=`<rect width="${w}" height="${h}" fill="transparent"/>`+result;
+  if (edit && !o.inkOnly && ['art','text','symbol','group'].includes(type)) result=`<rect width="${w}" height="${h}" fill="transparent"/>`+result;
   return result;
 }
 export function item(o,u,edit=false,scaleFactor=1) {
   return `<g ${edit?'data-id="'+o.id+'"':'aria-label="'+esc(o.name)+'"'} transform="${transform(o)}" opacity="${o.opacity}">${shape(o,u,edit,scaleFactor)}</g>`;
 }
 export function visible(doc) {
-  return doc.layers.slice().reverse().filter(l=>!l.hidden).flatMap(l=>doc.objects.filter(o=>o.layer===l.id));
+  return paintTree(doc,o=>o,(_,parts)=>parts).flat(Infinity);
 }
 export function drawing(doc,edit=false) {
-  return doc.layers.slice().reverse().filter(l=>!l.hidden).map(l=>{
-    const content=doc.objects.filter(o=>o.layer===l.id).map(o=>item(o,doc.unit,edit)).join('');
-    return `<g ${edit?(l.locked?'pointer-events="none"':''):'aria-label="'+esc(l.name)+'"'}>${content}</g>`;
+  return paintTree(doc,o=>item(o,doc.unit,edit),(l,parts)=>{
+    const attrs=edit?(l.locked?'pointer-events="none"':''):
+      'inkscape:groupmode="layer" inkscape:label="'+esc(l.name)+'"'+(l.locked?' data-locked="true"':'');
+    return '<g '+attrs+'>'+parts.join('')+'</g>';
   }).join('');
 }
 export function exportSvg(doc) {
   const objects=visible(doc);
   if (!objects.length) throw Error('Draw or reveal something before exporting.');
   const a=bounds(objects,true), pad=Math.max(doc.scale*.003,...objects.map(o=>o.type==='dimension'?o.size||.22:0));
-  const width=a.w+pad*2,height=a.h+pad*2;
+  const sheet=doc.sheet;
+  const fits=sheet&&a.x>=sheet.x-.0001&&a.y>=sheet.y-.0001&&a.x+a.w<=sheet.x+sheet.w+.0001&&a.y+a.h<=sheet.y+sheet.h+.0001;
+  const {x,y,w:width,h:height}=fits?sheet:{x:a.x-pad,y:a.y-pad,w:a.w+pad*2,h:a.h+pad*2};
   const mmW=paperSize(width,doc.scale),mmH=paperSize(height,doc.scale);
-  const svg=`<svg ${nsHeader} width="${mmW}mm" height="${mmH}mm" viewBox="${a.x-pad} ${a.y-pad} ${width} ${height}" data-floor-scale="${doc.scale}"><title>${esc(doc.name)}</title>${drawing(doc)}</svg>`;
+  const svg=`<svg ${nsHeader} xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="${mmW}mm" height="${mmH}mm" viewBox="${x} ${y} ${width} ${height}" data-floor-scale="${doc.scale}"><title>${esc(doc.name)}</title>${drawing(doc)}</svg>`;
   return {svg,mmW,mmH,width,height};
 }
 export function paintRuler(canvas,vertical,offset,k,u) {

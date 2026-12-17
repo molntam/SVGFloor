@@ -14,11 +14,20 @@ SVGFloor is a browser-based drawing tool for scaled floor plans. It runs on GitH
 
 The drawing scale remains available at the bottom right. The zoom control at the bottom left only affects the screen. On smaller screens, the panel button in the header opens the inspector.
 
+## Measurements and guides
+
+- Right-click an object and choose **Top**, **Right**, **Bottom** or **Left** under **Measurements**. Use the same buttons in the sidebar to combine sides or remove a measurement. The labels follow the object when you move, rotate or resize it. Lines and walls have two sides along their length.
+- Right-click a dimension label or use its unit selector in the sidebar. Each measurement can follow the plan unit or use m, cm, mm, ft or in independently. This also applies to dimensions drawn with **D**. Area labels have a separate square-unit selector. Plain text from other SVG applications remains text.
+- Drag from the top ruler for a horizontal guide or from the left ruler for a vertical one. Hold **Shift** to snap the guide to the grid. Click a ruler to enter a coordinate or double-click a guide to adjust it. Select a guide and press **Delete** or drag it back over the ruler to remove it.
+- Right-click a ruler or open **Plan settings → Guides** to hide, lock, clear or change snapping. Locked guides still snap. Hold **Alt** to bypass snapping while drawing. Guides are saved in the project and stay out of exports and printouts.
+
 ## SVG and scale
 
-SVG import accepts vector shapes, paths, local references, groups, text, gradients and basic CSS class styles. An imported file starts as a single vector object. Choose **Ungroup** to separate the next level of groups. Nested groups can be separated repeatedly. Simple rectangles, circles, ellipses, lines, polygons and text become native objects when separated. Complex parts stay as scalable vectors. You can move, resize, rotate, duplicate, delete and layer the resulting vector parts. To draw over a reference plan, lock its layer and add another one.
+SVG import accepts vector shapes, paths, local references, groups, text, gradients and basic CSS class styles. **Preserve SVG layers** is checked when layers are found. It preserves Inkscape layer names, nested layers, visibility, locks and drawing order. The importer also recognizes Illustrator layer markers and uses named top-level groups if the file lacks explicit layers. The Layers panel shows the total count including sublayers. Expand the arrows to see the contents. Hiding or locking a parent applies to the whole branch.
 
-SVG files may describe a physical page in mm, cm, in or pt. Unitless dimensions and px use 96 pixels per inch. Choose the source scale, enter the actual plan width, or select the imported object and use **Calibrate scale** to mark two points a known distance apart. Verify an important measurement before using a drawing for layout decisions.
+Reimport the original SVG to recover layers from a drawing previously imported as one object. You can still uncheck the layer option to use a single reference object. Individual shapes and groups in layered imports are selectable. Large sets of paths are batched for performance. Choose **Ungroup** to separate the next level of groups. Simple rectangles, circles, ellipses, lines, polygons and text become native objects when separated. Complex parts stay as scalable vectors. To trace a reference plan, lock its layer and add another one.
+
+SVG files may describe a physical page in mm, cm, in or pt. Unitless dimensions and px use 96 pixels per inch. The importer uses the SVGFloor scale attribute or a scale such as 1:100 in the title or description when available. Choose the source scale or enter the actual plan width. For two-point calibration, import as one object and use **Calibrate scale** to mark two points a known distance apart. Verify an important measurement before using a drawing for layout decisions.
 
 The importer removes active content, external resources and embedded images. Some filters, complex CSS, font effects and other application-specific SVG features may look different. Convert them to plain vector outlines before import. Keep your original file.
 
@@ -26,7 +35,8 @@ The importer removes active content, external resources and embedded images. Som
 
 - Plans autosave to IndexedDB on this browser and device. Select the plan name and **Open project** to browse saved plans.
 - Use **Export → Download project** to keep a portable `.svgfloor` file with all objects, layers and settings. Open it from **Open project → Open file** or drop it on the canvas. Clearing browser data can remove local plans.
-- **Export SVG** writes visible vector layers at the selected scale with physical millimeter dimensions. **Export PNG** creates a white-background image. Choose actual size or 100% in the print dialog for scaled output. Check printer margins and paper size.
+- **Export → Export PDF** downloads a scaled, single-page PDF. The editor uses vectors and embedded fonts for supported drawings. Complex artwork such as gradients, masks or unsupported fonts uses a high-resolution image in the PDF. The export message shows the output type and page size. Select **Actual size** or **100%** when printing. Check paper size and margins.
+- **Export SVG** writes visible layers with Inkscape layer names at the selected scale. **Export PNG** creates a white-background image. Opening an SVG as a new plan preserves its original page while the drawing fits. If the drawing extends beyond it, the export expands to fit the visible artwork at the current scale.
 - Editing does not send imported plans to GitHub. Avoid editing the same local project in two tabs at once.
 
 ## Controls
@@ -43,6 +53,7 @@ The importer removes active content, external resources and embedded images. Som
 | Ctrl + G, Ctrl + Shift + G | Group, ungroup |
 | Ctrl + Z, Ctrl + Shift + Z | Undo, redo |
 | Ctrl + S, Ctrl + Shift + S | Save locally, download project |
+| Ctrl + ;, Ctrl + Alt + ; | Toggle guide visibility, lock or unlock guides |
 | Wheel, +, −, 0 | Zoom around the pointer, zoom in, zoom out, fit plan |
 | G, Esc, ? | Toggle grid, cancel, show shortcuts |
 

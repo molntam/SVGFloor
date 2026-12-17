@@ -1,8 +1,9 @@
+import {RulerGuides,snapGuides} from './guides.js?v=7a755e4337';
 import {icon} from './icons.js?v=f067f74fa7';
-import {$} from './ui.js?v=6f1fcd3b3f';
-import {angle,asUnit,add,sub,bounds,box,center,clamp,corners,create,distance,fitStep,isLinear,label,lineBetween,lineEnds,midpoint,normalize,pointsShape,rotate,round,units,vector} from './geometry.js?v=768a7599a0';
-import {drawing,gridMarkup,paintRuler,shape,transform,visible} from './render.js?v=a51df8d430';
-import {furniture} from './symbols.js?v=f0176b138e';
+import {$} from './ui.js?v=50eb95296b';
+import {angle,asUnit,add,sub,bounds,box,center,clamp,corners,create,distance,fitStep,isLinear,label,lineBetween,lineEnds,midpoint,normalize,pointsShape,rotate,round,units,vector} from './geometry.js?v=f175c62924';
+import {drawing,gridMarkup,paintRuler,shape,transform,visible} from './render.js?v=d50e5da30e';
+import {furniture} from './symbols.js?v=fcb2d2accc';
 
 const blue='#315eea';
 const same=(a,b)=>a.x===b.x&&a.y===b.y;
@@ -15,6 +16,7 @@ export class Board {
   constructor(app) {
     this.app=app;this.el=$('#stage');this.v={x:0,y:0,z:1};this.fitted=true;
     this.drag=null;this.points=[];this.touches=new Map();this.guides=[];
+    this.rulers=new RulerGuides(this);
     this.el.addEventListener('pointerdown',e=>this.down(e));
     this.el.addEventListener('pointermove',e=>this.move(e));
     this.el.addEventListener('pointerup',e=>this.up(e));
@@ -28,7 +30,10 @@ export class Board {
     this.el.addEventListener('dblclick',e=>{
       if(this.app.tool==='path') {this.endPath();return;}
       const o=this.objectAt(e);
-      if (this.app.tool==='select'&&o&&this.app.editable(o)) this.app.exact(o.type,o,o);
+      if (this.app.tool==='select'&&o&&this.app.editable(o)){
+        const side=e.target.closest('[data-side]')?.dataset.side;
+        if(side)this.app.unitMenu(o,side,e);else this.app.exact(o.type,o,o);
+      }
     });
     this.el.addEventListener('wheel',e=>{
       e.preventDefault();
@@ -78,7 +83,7 @@ export class Board {
     const step=fitStep(43/k*units[unit])/units[unit];
     $('#scaleBar').textContent=asUnit(step,unit)+' '+unit;
     $('#scaleBar').style.width=step*k+'px';
-    this.overlay();
+    this.rulers.render();this.overlay();
   }
   render(){
     $('#drawing').innerHTML=drawing(this.d,true);
@@ -86,6 +91,7 @@ export class Board {
   }
   cursor(){
     const tool=this.app.tool;
+    this.rulers.render();
     this.el.style.cursor=this.drag?.kind==='pan'?'grabbing':this.space||tool==='hand'?'grab':tool==='select'?'default':tool==='text'?'text':'crosshair';
   }
   snap(p,noSnap=false,exclude=[],offsets=[{x:0,y:0}]) {
@@ -105,7 +111,7 @@ export class Board {
         }
       }
     }
-    return out;
+    return snapGuides(doc,p,out,offsets,this.k);
   }
   handle(p,id,cursor='move',roundHandle=false) {
     const n=(matchMedia('(pointer:coarse)').matches?6:4)/this.k;

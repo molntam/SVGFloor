@@ -166,3 +166,28 @@ dialog .actions{display:flex;justify-content:end;gap:9px;margin-top:22px}
 dialog label.dimOption{display:flex;align-items:center;gap:8px;margin-top:16px;cursor:pointer}
 dialog .dimOption input{width:15px;height:15px;margin:0;accent-color:var(--blue)}
 #properties .field input:focus{box-shadow:none}
+.layer[data-layer]{padding-left:calc(2px + var(--indent,0px))}
+.layer.child{padding-left:calc(22px + var(--indent,0px))}
+.layer .name small{font-size:10px;padding:2px 4px;color:#5a6e89;background:#e6ecf5;border-radius:4px}
+.layerCount{font-size:11px;font-weight:500;color:var(--sub);padding:3px 6px;background:#eef2f8;border-radius:5px}
+.layer .name{gap:7px}
+.layer .name span{min-width:0}
+.layer button:has(>svg:only-child){flex-shrink:0}
+.measureTools{margin:13px 0 10px}
+.measureTools .heading{margin:0 0 8px}
+.edgeButtons{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+.edgeButtons button{justify-content:flex-start;padding:0 9px;border:1px solid var(--line);font-size:12px;height:29px;gap:8px;color:#516077}
+.edgeButtons [aria-pressed=true]{color:#2357dc;background:var(--light);border-color:#a9c1ff}
+.edge{width:13px;height:11px;border:1px solid #acb7c8;display:block;border-radius:1px}
+.edge.top{border-top:3px solid currentColor}.edge.bottom{border-bottom:3px solid currentColor}
+.edge.left{border-left:3px solid currentColor}.edge.right{border-right:3px solid currentColor}
+.contextSides{width:207px;padding:5px 5px 1px}
+.contextSides .measureTools{margin:0}
+#drawing [data-side] text{cursor:pointer}
+#rulerX,#rulerY{touch-action:none}
+#rulerX{cursor:ns-resize}
+#rulerY{cursor:ew-resize}
+#rulerX:hover,#rulerY:hover{background:#e8f6ff}
+.guidesRow{margin:4px -6px -4px;padding:0 6px;width:calc(100% + 12px);height:33px;color:#3c485b;font-size:12.5px}
+.guidesRow svg{color:#67758c}
+.guidesRow small{font-size:11px;background:var(--hover);padding:3px 6px;border-radius:4px}

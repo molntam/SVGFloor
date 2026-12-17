@@ -79,12 +79,14 @@ export function bounds(items,stroke=false) {
   if(!items.length)return {x:0,y:0,w:14,h:9};
   return box(items.flatMap(o=>{
     const pad=stroke?(o.strokeWidth||0)/2:0;
-    if(!stroke||!o.showDimensions)return corners(o,pad);
-    return corners(o,pad+dimensionSize(o)*4.5);
+    if(!stroke||!Object.keys(sides(o)).length)return corners(o,pad);
+    return corners(o,pad+dimensionSize(o)*5.5);
   }));
 }
 export function dimensionSize(o) {
-  return Math.min(o.size||.22,Math.max(.001,Math.min(o.w,o.h)/3.7));
+  if(o.dimSize)return o.dimSize;
+  const n=Math.min(o.w||Infinity,o.h||Infinity);
+  return Math.min(o.size||.22,Math.max(.001,n/2.5));
 }
 export function pointsShape(points) {
   const b=box(points);
@@ -113,6 +115,43 @@ export function create(type,layer,fields) {
 }
 export const palette=['#4481ed','#ffae55','#9879ef','#43bb9c','#65748b','#df81b6','#87b85a'];
 export function blank(name='Untitled plan',scale=200,unit='m') {
-  return {id:uid(),version:1,name,scale,unit,grid:.25,showGrid:true,snapGrid:true,snapObjects:true,
+  return {id:uid(),version:1,name,scale,unit,grid:.25,showGrid:true,snapGrid:true,snapObjects:true,guides:[],showGuides:true,lockGuides:false,snapGuides:true,
     layers:[{id:uid(),name:'Layer 1',color:palette[0]}],objects:[]};
+}
+
+export const sideNames={top:'Top',right:'Right',bottom:'Bottom',left:'Left'};
+export function sides(o){
+  return o.sides || (o.showDimensions?{top:'auto',left:'auto'}:{});
+}
+export function sideKeys(o){
+  if(!o||o.type==='dimension')return [];
+  if(isLinear(o)||o.h===0||o.w===0||o.lineAxis){
+    const a=rad(o.angle||0)+(!o.w||o.lineAxis==='y'?Math.PI/2:0);
+    return Math.abs(Math.sin(a))>Math.abs(Math.cos(a))?['left','right']:['top','bottom'];
+  }
+  return Object.keys(sideNames);
+}
+export function toggleSide(o,side,size) {
+  if(!Object.hasOwn(sideNames,side))return;
+  o.sides={...sides(o)};
+  if(Object.hasOwn(o.sides,side))delete o.sides[side];
+  else o.sides[side]='auto';
+  o.showDimensions=Object.keys(o.sides).length>0;
+  if(!o.dimSize)o.dimSize=size;
+}
+export function sideLayout(o,side) {
+  const {w,h}=o;
+  const linear=isLinear(o)||!w||!h||o.lineAxis;
+  const vertical=linear?!w||o.lineAxis==='y':side==='right'||side==='left';
+  const rotation=vertical?-90:0;
+  const length=vertical?h:w;
+  let positive=side==='bottom'||side==='right';
+  if(linear){
+    const dir=rad(o.angle+rotation);
+    const component=(side==='right'||side==='left')?-Math.sin(dir):Math.cos(dir);
+    if(component<0)positive=!positive;
+  }
+  const pos=vertical?[positive?w:0,h]:[0,positive?h:0];
+  const size=dimensionSize(o);
+  return {x:pos[0],y:pos[1],rotation,length,size,offset:(size*2.35+(o.strokeWidth||0)/2)*(positive?1:-1)};
 }
