@@ -1,8 +1,9 @@
-import {RulerGuides,snapGuides} from './guides.js?v=7a755e4337';
+import {pointCommands,canvasPoint,movePoint} from './vectors.js?v=c90b63f30e';
+import {RulerGuides,snapGuides} from './guides.js?v=6f8619a932';
 import {icon} from './icons.js?v=f067f74fa7';
-import {$} from './ui.js?v=50eb95296b';
+import {$} from './ui.js?v=4838da515b';
 import {angle,asUnit,add,sub,bounds,box,center,clamp,corners,create,distance,fitStep,isLinear,label,lineBetween,lineEnds,midpoint,normalize,pointsShape,rotate,round,units,vector} from './geometry.js?v=f175c62924';
-import {drawing,gridMarkup,paintRuler,shape,transform,visible} from './render.js?v=d50e5da30e';
+import {drawing,gridMarkup,paintRuler,shape,transform,visible} from './render.js?v=969d917768';
 import {furniture} from './symbols.js?v=fcb2d2accc';
 
 const blue='#315eea';
@@ -29,10 +30,13 @@ export class Board {
     });
     this.el.addEventListener('dblclick',e=>{
       if(this.app.tool==='path') {this.endPath();return;}
-      const o=this.objectAt(e);
+      const target=document.elementFromPoint(e.clientX,e.clientY)||e.target;
+      const o=this.objectAt({target})||this.objectAt(e);
       if (this.app.tool==='select'&&o&&this.app.editable(o)){
-        const side=e.target.closest('[data-side]')?.dataset.side;
-        if(side)this.app.unitMenu(o,side,e);else this.app.exact(o.type,o,o);
+        const side=target.closest('[data-side]')?.dataset.side;
+        if(side)this.app.unitMenu(o,side,e);
+        else if(['path','polygon'].includes(o.type)){this.app.select([o.id]);this.app.run('editPoints');}
+        else this.app.exact(o.type,o,o);
       }
     });
     this.el.addEventListener('wheel',e=>{
@@ -56,6 +60,12 @@ export class Board {
     const k=clamp(Math.min((w-left-right)/(b.w||1),(h-top-bottom)/(b.h||1)),.0001,20000);
     this.v={x:(w+left-right)/2-center(b).x*k,y:(h+top-bottom)/2-center(b).y*k,z:k*this.d.scale/10000};
     this.fitted=true;this.updateView();
+  }
+  focusObject(o){
+    const c=center(o),p=this.middle(),b=bounds([o]),{w,h}=screen();
+    const k=clamp(Math.min(w*.62/(b.w||1),h*.55/(b.h||1),32/(o.size||.25)),.0001,20000);
+    this.v={x:p.x-c.x*k,y:p.y-c.y*k,z:k*this.d.scale/10000};
+    this.fitted=false;this.updateView();
   }
   zoom(z,p=this.middle()) {
     const world=this.toWorld(p);
@@ -85,8 +95,13 @@ export class Board {
     $('#scaleBar').style.width=step*k+'px';
     this.rulers.render();this.overlay();
   }
-  render(){
-    $('#drawing').innerHTML=drawing(this.d,true);
+  render(edited){
+    const node=edited&&$('#drawing [data-id="'+edited.id+'"]');
+    if(node){
+      node.setAttribute('transform',transform(edited));
+      node.setAttribute('opacity',edited.opacity);
+      node.innerHTML=shape(edited,this.d.unit,true);
+    }else $('#drawing').innerHTML=drawing(this.d,true);
     this.overlay();this.cursor();
   }
   cursor(){
@@ -119,13 +134,30 @@ export class Board {
       <circle cx="${p.x}" cy="${p.y}" r="${n*2}" fill="transparent" stroke="none" stroke-width="0"/>
       <rect x="${p.x-n}" y="${p.y-n}" width="${n*2}" height="${n*2}" rx="${roundHandle?n:1/this.k}" fill="white" stroke="${blue}" stroke-width="1.5" vector-effect="non-scaling-stroke"/></g>`;
   }
+  pointHandles(o){
+    const {w,h}=screen(),controls=[],nodes=[];
+    let last;
+    for(const [i,cmd] of pointCommands(o).entries()){
+      if(cmd[0]==='Z')continue;
+      const end=canvasPoint(o,cmd.at(-2),cmd.at(-1));
+      for(let j=1;j<cmd.length;j+=2){
+        const p=canvasPoint(o,cmd[j],cmd[j+1]),v=this.toScreen(p);
+        if(v.x<-12||v.y<-12||v.x>w+12||v.y>h+12)continue;
+        if(j===cmd.length-2)nodes.push(this.handle(p,'point:'+i+':'+j));
+        else controls.push(segment(j===1?last:end,p)+this.handle(p,'point:'+i+':'+j,'move',true));
+      }
+      last=end;
+    }
+    return controls.join('')+nodes.join('');
+  }
   overlay(){
     const k=this.k,selected=this.app.chosen,drag=this.drag;
     let html='';
     const editable=this.app.tool==='select'&&!this.space;
     if(editable && selected.length===1){
       const o=selected[0];
-      if(isLinear(o)){
+      if(o.id===this.pointId)html+=this.pointHandles(o);
+      else if(isLinear(o)){
         const [a,b]=lineEnds(o);
         html+=segment(a,b)+this.handle(a,'a')+this.handle(b,'b');
         if(o.type==='dimension') html+=this.handle(add(center(o),vector(o.offset||0,o.angle+90)),'offset','move',true);
@@ -169,11 +201,19 @@ export class Board {
   }
   cancel(){
     if(this.drag?.before) this.drag.before.forEach(o=>Object.assign(this.d.objects.find(a=>a.id===o.id)||{},o));
-    this.points=[];this.hover=null;this.clear();this.render();
+    const redraw=!!this.drag?.before;
+    this.pointId=null;this.points=[];this.hover=null;this.clear();if(redraw)this.render();
   }
   down(e) {
     if(e.button===2 || this.pinch) return;
     const p=this.local(e),raw=this.toWorld(p),app=this.app;
+    if(app.tool==='text'&&e.button===0&&!this.space){
+      const target=document.elementsFromPoint(e.clientX,e.clientY).find(n=>n.closest('[data-label]'));
+      const label=target&&this.objectAt({target});
+      if(label?.type==='text'&&app.editable(label)){
+        e.preventDefault();app.use('select');app.exact('text',label,label);return;
+      }
+    }
     this.el.focus({preventScroll:true});this.el.setPointerCapture(e.pointerId);
     if(e.pointerType==='touch'){
       this.touches.set(e.pointerId,p);
@@ -198,7 +238,8 @@ export class Board {
       }
       if(['handle','move'].includes(drag.kind)){
         drag.before=structuredClone(app.chosen);
-        this.targets=visible(this.d).filter(o=>!app.ids.includes(o.id)).flatMap(coords);
+        const ids=new Set(app.ids);
+        this.targets=visible(this.d).filter(o=>!ids.has(o.id)).flatMap(coords);
         drag.b=bounds(drag.before);
       }
     } else {
@@ -289,6 +330,10 @@ export class Board {
       o.angle=round(value,2);return;
     }
     let p=this.snap(raw,e.altKey,this.app.ids);
+    if(h.startsWith('point:')){
+      const [,index,key]=h.split(':');
+      Object.assign(o,movePoint(a,+index,+key,p));return;
+    }
     if(h==='offset'){o.offset=rotate(p,c,-a.angle).y-c.y;return;}
     if(isLinear(a)){
       const [start,end]=lineEnds(a),fixed=h==='a'?end:start;
@@ -323,7 +368,7 @@ export class Board {
       app.select([...new Set(d.existing.concat(this.d.objects.filter(o=>app.editable(o)&&inside(o)).map(o=>o.id)))]);
     } else if(['move','handle'].includes(d.kind)&&d.moved){
       if(d.kind==='move'&&d.alt) app.leaveCopies(d.before);
-      app.changed();
+      app.changed(false,app.ids.length===1&&!d.alt?app.chosen[0]:undefined);
     } else if(d.kind==='draw') {
       const a=d.start,t=d.tool;
       if(t==='path'){

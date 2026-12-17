@@ -1,4 +1,4 @@
-import {paintTree} from './layers.js?v=11c0d3e60e';
+import {paintTree} from './layers.js?v=d18f1eec68';
 import {esc,label,round,units,normalize,center,paperSize,bounds,formatArea,polygonArea,fitStep,dimensionSize,sides,sideLayout} from './geometry.js?v=f175c62924';
 import {symbolSVG} from './symbols.js?v=fcb2d2accc';
 export const ns='http://www.w3.org/2000/svg';
@@ -20,11 +20,21 @@ function dimension(o,unit,edit,scaleFactor) {
     <text ${font} fill="${stroke}" font-size="${s}" font-weight="500" x="${w/2}" y="${y+s*.345}" transform="rotate(${reverse?180:0} ${w/2} ${y})">${text}</text>`;
 }
 export function shape(o,u,edit=false,scaleFactor=1) {
-  const {w,h,type}=o,attrs=`fill="${o.fill}" stroke="${o.stroke}" stroke-width="${o.strokeWidth}" stroke-linejoin="round"`;
+  const {w,h,type}=o,k=o.d?w/o.view[2]||1:1;
+  let attrs=`fill="${o.fill}" stroke="${o.stroke}" stroke-width="${o.strokeWidth/k}" stroke-linejoin="${o.join||'round'}"`;
+  if(o.cap)attrs+=' stroke-linecap="'+o.cap+'"';
+  if(o.evenodd)attrs+=' fill-rule="evenodd"';
+  if(o.fillOpacity!=null)attrs+=' fill-opacity="'+o.fillOpacity+'"';
+  if(o.strokeOpacity!=null)attrs+=' stroke-opacity="'+o.strokeOpacity+'"';
+  if(o.dash)attrs+=' stroke-dasharray="'+o.dash.map(v=>v/k).join(' ')+'"';
   let result='';
+  if(type==='rect'&&(o.rx||o.ry))attrs+=' rx="'+(o.rx??o.ry)+'" ry="'+(o.ry??o.rx)+'"';
   if (type==='rect') result=`<rect width="${w}" height="${h}" ${attrs}/>`;
   if (type==='ellipse') result=`<ellipse cx="${w/2}" cy="${h/2}" rx="${w/2}" ry="${h/2}" ${attrs}/>`;
-  if (type==='polygon'||type==='path') {
+  if(type==='path'&&o.d){
+    const [x,y,bw,bh]=o.view;
+    result=`<path d="${o.d}" transform="scale(${w/bw} ${h/bh}) translate(${-x} ${-y})" ${attrs}/>`;
+  }else if (type==='polygon'||type==='path') {
     const points=o.points.map(([x,y])=>x*w+','+y*h).join(' ');
     result=`<${type==='path'?'polyline':'polygon'} points="${points}" ${attrs}/>`;
     if (edit) result+=`<polyline points="${points}" stroke="transparent" fill="none" stroke-width="10" vector-effect="non-scaling-stroke"/>`;
@@ -36,7 +46,12 @@ export function shape(o,u,edit=false,scaleFactor=1) {
   if (type==='dimension') result=dimension(o,o.unit||u,edit,scaleFactor);
   if (type==='text') {
     const s=o.size||.26, hasArea=Number.isFinite(o.area);
-    result=`<text ${font} fill="${o.fill}" font-size="${s}" font-weight="${o.bold?700:400}" x="${w/2}" y="${h/2+s*(hasArea?-.3:.35)}">${esc(o.text)}</text>`;
+    const x=o.anchor==='start'?0:o.anchor==='end'?w:w/2;
+    const style=`font-family="${esc(o.fontFamily||'Arial, Helvetica, sans-serif')}" text-anchor="${o.anchor||'middle'}"`;
+    const size=o.sourceSize||s,y=h/2+s*(hasArea?-.3:.35);
+    const placement=o.sourceSize?`transform="translate(${x} ${y}) scale(${s/size})"`:`x="${x}" y="${y}"`;
+    const spacing=o.tracking?' letter-spacing="'+size*o.tracking+'"':'';
+    result=`<text ${style} fill="${o.fill}"${o.fillOpacity!=null?' fill-opacity="'+o.fillOpacity+'"':''}${spacing} font-size="${size}" font-weight="${o.bold?700:400}" ${placement}>${esc(o.text)}</text>`;
     if (hasArea) result+=`<text ${font} fill="#647287" font-size="${s*.81}" x="${w/2}" y="${h/2+s}">${formatArea(o.area,o.areaUnit||u)}</text>`;
   }
   if (type==='symbol') result=symbolSVG(o);
@@ -61,7 +76,7 @@ export function shape(o,u,edit=false,scaleFactor=1) {
   return result;
 }
 export function item(o,u,edit=false,scaleFactor=1) {
-  return `<g ${edit?'data-id="'+o.id+'"':'aria-label="'+esc(o.name)+'"'} transform="${transform(o)}" opacity="${o.opacity}">${shape(o,u,edit,scaleFactor)}</g>`;
+  return `<g ${edit?'data-id="'+o.id+'"'+(o.type==='text'?' data-label=""':''):'aria-label="'+esc(o.name)+'"'} transform="${transform(o)}" opacity="${o.opacity}">${shape(o,u,edit,scaleFactor)}</g>`;
 }
 export function visible(doc) {
   return paintTree(doc,o=>o,(_,parts)=>parts).flat(Infinity);
@@ -78,10 +93,13 @@ export function exportSvg(doc) {
   if (!objects.length) throw Error('Draw or reveal something before exporting.');
   const a=bounds(objects,true), pad=Math.max(doc.scale*.003,...objects.map(o=>o.type==='dimension'?o.size||.22:0));
   const sheet=doc.sheet;
-  const fits=sheet&&a.x>=sheet.x-.0001&&a.y>=sheet.y-.0001&&a.x+a.w<=sheet.x+sheet.w+.0001&&a.y+a.h<=sheet.y+sheet.h+.0001;
+  const [left,top,right,bottom]=sheet?.bleed||[0,0,0,0];
+  const fits=sheet&&a.x>=sheet.x-left-.0001&&a.y>=sheet.y-top-.0001&&a.x+a.w<=sheet.x+sheet.w+right+.0001&&a.y+a.h<=sheet.y+sheet.h+bottom+.0001;
   const {x,y,w:width,h:height}=fits?sheet:{x:a.x-pad,y:a.y-pad,w:a.w+pad*2,h:a.h+pad*2};
   const mmW=paperSize(width,doc.scale),mmH=paperSize(height,doc.scale);
-  const svg=`<svg ${nsHeader} xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="${mmW}mm" height="${mmH}mm" viewBox="${x} ${y} ${width} ${height}" data-floor-scale="${doc.scale}"><title>${esc(doc.name)}</title>${drawing(doc)}</svg>`;
+  const source=doc.sourceInfo;
+  const details=(source?.desc?'<desc>'+esc(source.desc)+'</desc>':'')+(source?.metadata?'<metadata>'+esc(source.metadata)+'</metadata>':'');
+  const svg=`<svg ${nsHeader} xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="${mmW}mm" height="${mmH}mm" viewBox="${x} ${y} ${width} ${height}" data-floor-scale="${doc.scale}"><title>${esc(source?.title||doc.name)}</title>${details}${drawing(doc)}</svg>`;
   return {svg,mmW,mmH,width,height};
 }
 export function paintRuler(canvas,vertical,offset,k,u) {

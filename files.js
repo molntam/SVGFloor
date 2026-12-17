@@ -1,7 +1,8 @@
+import {editableSVG,validFamily,validPath,pathCommands} from './vectors.js?v=c90b63f30e';
 import {blank,create,uid,names,units,number,esc,lineBetween,pointsShape,sideNames} from './geometry.js?v=f175c62924';
-import {ancestry,planLayers,sourceScale} from './layers.js?v=11c0d3e60e';
+import {ancestry,planLayers,sourceScale} from './layers.js?v=d18f1eec68';
 import {symbols} from './symbols.js?v=fcb2d2accc';
-import {ns,nsHeader} from './render.js?v=d50e5da30e';
+import {ns,nsHeader} from './render.js?v=969d917768';
 
 const tags=new Set('svg g defs rect circle ellipse line path polygon polyline text tspan use clipPath mask symbol marker pattern linearGradient radialGradient stop'.split(' '));
 const geometry=new Set('x y x1 y1 x2 y2 width height cx cy dx dy r rx ry fx fy fr d points transform viewBox gradientTransform gradientUnits spreadMethod patternTransform patternUnits patternContentUnits offset markerWidth markerHeight markerUnits refX refY orient maskUnits maskContentUnits clipPathUnits preserveAspectRatio textLength lengthAdjust rotate'.split(' '));
@@ -85,7 +86,7 @@ export function sanitize(svg,inspect=false) {
       const name=local('label')||attr('data-name')||attr('aria-label')||attr('id');
       const layer=out==='g'&&depth>0&&(local('groupmode')==='layer'||['true','yes','1'].includes(local('layer'))||el.hasAttribute('data-layer'));
       const locked=['true','1','yes'].includes(local('insensitive')||attr('data-locked'));
-      items.push({tag:out,attrs,children,markup,name,layer,locked});
+      items.push({tag:out,attrs,children,markup,name,layer,locked,text:tag==='text'?el.textContent:undefined});
     }
     return markup;
   }
@@ -110,7 +111,10 @@ export function readSVG(raw,scale) {
     throw Error('This SVG has an invalid page size or viewBox.');
   let layers=[],layerError='';
   try{layers=planLayers(root);}catch(error){layerError=error.message;}
-  return {markup,stripped,view:v,width,height,scale,layers,layerError};
+  const editable=!layerError&&Math.abs(width/v[2]/(height/v[3])-1)<1e-5?editableSVG(root,layers.length):null;
+  const sourceInfo={};
+  for(const node of el.children)if(['title','desc','metadata'].includes(node.localName))sourceInfo[node.localName]=node.textContent.slice(0,4000);
+  return {markup,stripped,view:v,width,height,scale,layers,layerError,editable,sourceInfo};
 }
 function nativeShape(svg,part,o,sx,sy) {
   const elements=svg.querySelectorAll('rect, circle, ellipse, path, text, line, polygon, polyline, use');
@@ -253,7 +257,15 @@ export function readProject(text) {
     return layer;
   });
   doc.layers.forEach(l=>ancestry(doc.layers,l));
+  if(data.sourceInfo){
+    doc.sourceInfo={};
+    for(const key of ['title','desc','metadata'])if(data.sourceInfo[key])doc.sourceInfo[key]=String(data.sourceInfo[key]).slice(0,4000);
+  }
   if(data.sheet)doc.sheet={x:number(data.sheet.x),y:number(data.sheet.y),w:number(data.sheet.w,.000001,1e8),h:number(data.sheet.h,.000001,1e8)};
+  if(data.sheet?.bleed){
+    check(Array.isArray(data.sheet.bleed)&&data.sheet.bleed.length===4);
+    doc.sheet.bleed=data.sheet.bleed.map(n=>number(n,0,1e10));
+  }
   const cleanItem=(o,depth=0)=>{
     check(depth<40&&Object.hasOwn(names,o.type)&&typeof o.type==='string'&&color(o.fill)&&color(o.stroke));
     if (!depth) check(ids.has(o.layer));
@@ -275,9 +287,25 @@ export function readProject(text) {
     if(Number.isSafeInteger(o.slot)&&o.slot>=0)a.slot=o.slot;
     if(o.inkOnly)a.inkOnly=true;
     if(o.lineAxis==='x'||o.lineAxis==='y')a.lineAxis=o.lineAxis;
-    if(o.type==='text'){a.text=String(o.text).slice(0,500);a.bold=!!o.bold;}
+    if(o.setId&&idOK(o.setId)){a.setId=o.setId;a.setName=String(o.setName).slice(0,180);}
+    if(o.evenodd)a.evenodd=true;
+    for(const key of ['fillOpacity','strokeOpacity'])if(o[key]!=null)a[key]=number(o[key],0,1);
+    if(o.cap){check(['butt','round','square'].includes(o.cap));a.cap=o.cap;}
+    if(o.join){check(['round','miter','bevel'].includes(o.join));a.join=o.join;}
+    if(o.dash){check(Array.isArray(o.dash)&&o.dash.length<=128);a.dash=o.dash.map(n=>number(n,0,1e10));}
+    for(const key of ['rx','ry'])if(o[key]!=null)a[key]=number(o[key],0,1e10);
+    if(o.type==='text'){
+      a.text=String(o.text).slice(0,500);a.bold=!!o.bold;
+      if(o.anchor){check(['start','middle','end'].includes(o.anchor));a.anchor=o.anchor;}
+      if(o.fontFamily){check(validFamily(o.fontFamily));a.fontFamily=o.fontFamily;}
+      if(o.sourceSize!=null)a.sourceSize=number(o.sourceSize,1e-10,1e10);
+      if(o.tracking!=null)a.tracking=number(o.tracking,-1000,1000);
+    }
     if(o.type==='symbol'){check(Object.hasOwn(symbols,o.symbol));a.symbol=String(o.symbol);}
-    if (['path','polygon'].includes(o.type)) {
+    if(o.type==='path'&&o.d){
+      check(validPath(o.d)&&Array.isArray(o.view)&&o.view.length===4&&o.view.every(Number.isFinite)&&o.view[2]>0&&o.view[3]>0);
+      pathCommands(o.d);a.d=o.d;a.view=o.view;
+    }else if (['path','polygon'].includes(o.type)) {
       check(Array.isArray(o.points)&&o.points.length>1);
       a.points=o.points.map(p=>[number(p[0]),number(p[1])]);
     }

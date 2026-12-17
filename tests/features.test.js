@@ -1,3 +1,4 @@
+import {placeEditable,sourceSheet,editLabel,labelAnchor,canvasPoint,movePoint,pathCommands,pathBounds} from '../vectors.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {blank,create,sides,sideKeys,sideLayout,toggleSide} from '../geometry.js';
@@ -172,4 +173,92 @@ test('PDF path conversion handles repeated, relative, smooth and arc segments',(
   assert.match(ops,/^1 2 m\n3 4 l\n5 4 l\n5 3 l/);
   assert.match(ops,/10 5 c\nh\n$/);
   assert.throws(()=>pdfPath('M3 5L4'));
+});
+
+test('Editable SVG keeps all labels as text and preserves their transformed baselines on edit',t=>{
+  svgDocument(t,[node('title',{},[],'Scale 1:100'),layer('Equipment',[
+    node('g',{transform:'translate(1000 2000) rotate(-90) scale(2)','font-family':'Inter, Arial, sans-serif'},[
+      node('rect',{x:'0',y:'0',width:'1000',height:'500',rx:'60',fill:'#e5e5e5','fill-opacity':'0.6'}),
+      node('text',{x:'500',y:'450','text-anchor':'end','font-size':'150','font-weight':'700','letter-spacing':'3'},[],'Original & Co.')
+    ]),
+    layer('Notes',[node('text',{x:'500',y:'2100','font-size':'80'},[],'Spare')],{display:'none'})
+  ])]);
+  const art=readSVG('',200);
+  assert.equal(art.editable.length,3);
+  const d={...blank('Test',100),...placeEditable(art,sheet,'Test')};
+  const [rect,text,hidden]=d.objects;
+  assert.equal(text.type,'text');
+  assert.equal(text.angle,-90);
+  assert.equal(text.anchor,'end');
+  assert.equal(text.size,.3);
+  assert.equal(rect.rx,.12);
+  assert.equal(rect.fillOpacity,.6);
+  assert.equal(visible(d).length,2);
+  assert.equal(hidden.text,'Spare');
+  const start=labelAnchor(text);
+  assert.ok(Math.abs(start.x-1.9)<1e-8&&Math.abs(start.y-1)<1e-8);
+  editLabel(text,{text:'Revised <panel>',size:.4});
+  const v=readProject(JSON.stringify(d));
+  const end=labelAnchor(v.objects[1]);
+  assert.ok(Math.abs(end.x-start.x)<1e-8&&Math.abs(end.y-start.y)<1e-8);
+  const {svg}=exportSvg(v);
+  assert.match(svg,/Revised &lt;panel&gt;/);
+  assert.doesNotMatch(svg,/Original|Spare/);
+  assert.match(svg,/letter-spacing="3"/);
+  assert.match(svg,/font-weight="700"/);
+  assert.match(svg,/text-anchor="end"/);
+});
+
+test('CAD paths, dashed lines and their styles survive a portable project round trip',t=>{
+  const d='M100 500H800V1000H100ZM200 700H300V900H200Z';
+  svgDocument(t,[layer('Lines',[
+    node('path',{d,fill:'#f44','fill-rule':'evenodd'}),
+    node('path',{d:'M600 1000h400',fill:'none',stroke:'#c4f','stroke-width':'4','stroke-dasharray':'7 4'}),
+    node('path',{d:'M100 10 C100 210 300 210 300 10',fill:'none',stroke:'#000'})
+  ],{'stroke-linecap':'round','stroke-linejoin':'round'})]);
+  const art=readSVG('',100);
+  const doc=readProject(JSON.stringify({...blank(),...placeEditable(art,sheet,'Test')}));
+  const [compound,line,curve]=doc.objects;
+  assert.equal(compound.d,d);
+  assert.equal(compound.evenodd,true);
+  assert.equal(line.type,'line');
+  assert.equal(line.cap,'round');
+  assert.equal(line.w,.4);
+  assert.deepEqual(line.dash,[.007,.004]);
+  assert.equal(curve.h,.15);
+  assert.equal(curve.w,.2);
+  assert.match(exportSvg(doc).svg,/fill-rule="evenodd"/);
+  assert.deepEqual(pathBounds(pathCommands('M0 0c0 100 100 100 100 0Z')),{x:0,y:0,w:100,h:75});
+});
+
+test('Moving an anchor on a rotated cubic leaves other points fixed',()=>{
+  const o=create('path','f23',{x:3,y:7,w:2,h:1.5,angle:35,d:'M0 0C0 100 100 100 100 0',view:[0,0,100,75]});
+  const fixed=canvasPoint(o,0,0),point={x:7,y:8};
+  Object.assign(o,movePoint(o,1,5,point));
+  const end=pathCommands(o.d)[1],p=canvasPoint(o,end[5],end[6]),q=canvasPoint(o,0,0);
+  assert.ok(Math.hypot(p.x-point.x,p.y-point.y)<1e-8);
+  assert.ok(Math.hypot(q.x-fixed.x,q.y-fixed.y)<1e-8);
+});
+
+test('A source border on the page edge does not change the export size',()=>{
+  const d=blank('Plan',100);
+  const r=create('rect',d.layers[0].id,{...sheet,strokeWidth:.1});
+  d.objects.push(r);
+  d.sheet=sourceSheet(sheet,d.objects);
+  const result=readProject(JSON.stringify(d));
+  assert.equal(exportSvg(result).mmW,420);
+  result.objects[0].w+=2;
+  assert.ok(exportSvg(result).mmW>440);
+});
+
+test('Unsafe path or font fields are rejected and complex SVG keeps its artwork fallback',t=>{
+  const d=blank(),o=create('path',d.layers[0].id,{view:[0,0,1,1],d:'M0 2" onload="bad()'});
+  d.objects=[o];
+  assert.throws(()=>readProject(JSON.stringify(d)));
+  d.objects=[create('text',o.layer,{text:'example',size:.2,fontFamily:'url(http://example.com)'})];
+  assert.throws(()=>readProject(JSON.stringify(d)));
+  svgDocument(t,[layer('Artwork',[node('path',{d:'M0 0A50 50 0 0 1 50 50'})])]);
+  const art=readSVG('',200);
+  assert.equal(art.editable,null);
+  assert.equal(art.layers.length,1);
 });

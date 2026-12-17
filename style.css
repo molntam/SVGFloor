@@ -191,3 +191,16 @@ dialog .dimOption input{width:15px;height:15px;margin:0;accent-color:var(--blue)
 .guidesRow{margin:4px -6px -4px;padding:0 6px;width:calc(100% + 12px);height:33px;color:#3c485b;font-size:12.5px}
 .guidesRow svg{color:#67758c}
 .guidesRow small{font-size:11px;background:var(--hover);padding:3px 6px;border-radius:4px}
+.findText,.selectSet{width:100%;border:1px solid var(--line);color:#445773;font-size:12px;justify-content:flex-start}
+.findText{margin-bottom:10px}
+.findText small,.findCount{color:var(--sub)}
+.selectSet{margin-top:11px}
+.selectSet svg{flex-shrink:0}
+.selectSet span,.findResults span,.findResults small{overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.findResults{max-height:min(48dvh,410px);overflow:auto;margin:9px -6px 0}
+.findResults button{width:100%;align-items:flex-start;flex-direction:column;justify-content:center;gap:4px;padding:8px 10px;height:auto;text-align:left}
+.findResults small{color:var(--sub)}
+.findResults button:focus-visible{outline-offset:-2px}
+.layerPages{display:flex;align-items:center;justify-content:space-between;margin:2px 0 3px 20px}
+.layerPages small{color:var(--sub)}
+.layerPages button,.layerPages span{width:30px;height:26px;padding:0}

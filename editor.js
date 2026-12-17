@@ -1,12 +1,13 @@
-import {initGuides} from './guides.js?v=7a755e4337';
-import {ancestry,subtree,moveLayer,usable} from './layers.js?v=11c0d3e60e';
+import {editLabel,placeEditable,sourceSheet,validFamily} from './vectors.js?v=c90b63f30e';
+import {initGuides} from './guides.js?v=6f8619a932';
+import {ancestry,subtree,moveLayer,usable} from './layers.js?v=d18f1eec68';
 import {icon} from './icons.js?v=f067f74fa7';
 import {blank,names,uid,create,palette,add,sub,bounds,center,number,esc,length,round,asUnit,label,isLinear,lineEnds,lineBetween,vector,rotate,unitNames,scales,normalize,paperSize,sides,sideNames,sideKeys,toggleSide} from './geometry.js?v=f175c62924';
 import {demo} from './symbols.js?v=fcb2d2accc';
-import {exportSvg} from './render.js?v=d50e5da30e';
-import {download,store,readProject,readSVG,importLayers,separateArt,makePNG,printPlan} from './files.js?v=77dbd0a7d4';
-import {Board} from './canvas.js?v=91a83783e6';
-import {$,tools,initUI,btn,action,menu,title,field,input,row,inspector,layerList,library,shortcuts,sideButtons,unitSelect} from './ui.js?v=50eb95296b';
+import {exportSvg} from './render.js?v=969d917768';
+import {download,store,readProject,readSVG,importLayers,separateArt,makePNG,printPlan} from './files.js?v=be400f0802';
+import {Board} from './canvas.js?v=7ac20453df';
+import {$,tools,initUI,btn,action,menu,title,field,input,row,inspector,layerList,library,shortcuts,sideButtons,unitSelect} from './ui.js?v=4838da515b';
 
 const modal=$('#modal'),flyout=$('#flyout'),tip=$('#tip');
 const unitsList=u=>'<select name="unit">'+Object.entries(unitNames).map(([v,n])=>`<option value="${v}" ${v===u?'selected':''}>${n}</option>`).join('')+'</select>';
@@ -23,11 +24,15 @@ class Editor {
     this.undo=[];this.redo=[];this.board=new Board(this);
     this.bind();this.load(d);
   }
-  get chosen(){return this.d.objects.filter(o=>this.ids.includes(o.id));}
+  get chosen(){
+    if(!this.ids.length)return [];
+    const ids=new Set(this.ids);
+    return this.d.objects.filter(o=>ids.has(o.id));
+  }
   editable(o){const l=this.d.layers.find(l=>l.id===o.layer);return usable(this.d.layers,l);}
   load(d){
     this.board.rulers.cancel();this.board.rulers.selected=null;this.board.cancel();this.d=initGuides(d);this.active=(d.layers.find(l=>l.name==='Furniture'&&usable(d.layers,l))||d.layers.find(l=>usable(d.layers,l))||d.layers[0]).id;
-    this.ids=[];this.expanded.clear();d.layers.forEach(l=>{if(l.parent)this.expanded.add(l.parent);});this.undo=[];this.redo=[];this.snapshot=JSON.stringify(d);
+    this.ids=[];this.layerPages={};this.expanded.clear();d.layers.forEach(l=>{if(l.parent)this.expanded.add(l.parent);});this.undo=[];this.redo=[];this.snapshot=JSON.stringify(d);
     this.use('select');this.board.fit();this.refresh();this.persist();
   }
   async persist(explicit=false) {
@@ -45,14 +50,14 @@ class Editor {
       if(explicit)this.projectFile();
     }
   }
-  changed(keepFields=false){
+  changed(keepFields=false,edited){
     const next=JSON.stringify(this.d);
     if(this.snapshot!==next){
       this.undo.push(this.snapshot);
       while(this.undo.length>80||this.undo.length>1&&this.undo.length*next.length>24000000)this.undo.shift();
       this.redo=[];this.snapshot=next;this.persist();
     }
-    this.refresh(keepFields);
+    this.refresh(keepFields,edited);
   }
   history(back){
     const from=back?this.undo:this.redo,to=back?this.redo:this.undo;
@@ -62,32 +67,34 @@ class Editor {
     this.snapshot=from.pop();this.d=JSON.parse(this.snapshot);
     this.board.reScale(prev);this.persist();this.refresh();
   }
-  refresh(keepFields=false){
+  refresh(keepFields=false,edited){
     this.ids=this.chosen.filter(o=>this.editable(o)).map(o=>o.id);
+    if(this.ids[0]!==this.board.pointId||this.ids.length!==1)this.board.pointId=null;
     if(!this.d.layers.some(l=>l.id===this.active))this.active=this.d.layers[0].id;
     $('#projectName').textContent=this.d.name;
     document.title=this.d.name+' · SVGFloor';
     $('[data-cmd="undo"]').disabled=!this.undo.length;
     $('[data-cmd="redo"]').disabled=!this.redo.length;
-    this.board.render();this.board.updateView();
+    this.board.render(edited);this.board.updateView();
     if(keepFields)this.syncFields();else this.sidebar();
   }
   syncFields(){
     const next=document.createElement('div');
-    next.innerHTML=inspector(this.d,this.chosen);
+    next.innerHTML=inspector(this.d,this.chosen,this.board.pointId);
     const current=$('#properties');
     const inputs=current.querySelectorAll('input');
     next.querySelectorAll('input').forEach((el,i)=>{
       if(inputs[i]){inputs[i].value=el.value;inputs[i].defaultValue=el.value;}
     });
     if(next.querySelector('.meta'))current.querySelector('.meta').innerHTML=next.querySelector('.meta').innerHTML;
-    $('#layers').innerHTML=layerList(this.d,this.active,this.expanded,this.ids);
+    $('#layers').innerHTML=layerList(this.d,this.active,this.expanded,this.ids,this.layerPages);
   }
   sidebar(){
-    $('#properties').innerHTML=inspector(this.d,this.chosen);
-    $('#layers').innerHTML=layerList(this.d,this.active,this.expanded,this.ids);
+    $('#properties').innerHTML=inspector(this.d,this.chosen,this.board.pointId);
+    $('#layers').innerHTML=layerList(this.d,this.active,this.expanded,this.ids,this.layerPages);
   }
   select(ids){
+    if(this.board.pointId!==ids[0]||ids.length!==1)this.board.pointId=null;
     if(ids.length)this.board.rulers.deselect();
     this.ids=ids;
     if(this.chosen.length){
@@ -99,7 +106,7 @@ class Editor {
   use(tool){
     this.board.rulers.deselect();this.board.cancel();this.tool=tool;
     if(tool!=='calibrate'&&tool!=='hand'&&tool!=='select')this.select([]);
-    const hint={rect:'Click to enter dimensions or drag to draw',ellipse:'Click to enter dimensions or drag to draw',line:'Click for length and angle or drag to draw',wall:'Click to set wall length and thickness or drag to draw',text:'Click to place a text label',path:'Click to add points · Close at the first point or press Enter',dimension:'Pick two points or drag to measure',calibrate:'Mark two points a known distance apart',furniture:'Click to place · Esc to cancel',hand:'Drag to pan · V to select'}[tool];
+    const hint={rect:'Click to enter dimensions or drag to draw',ellipse:'Click to enter dimensions or drag to draw',line:'Click for length and angle or drag to draw',wall:'Click to set wall length and thickness or drag to draw',text:'Click a label to edit it or click empty space to add text',path:'Click to add points · Close at the first point or press Enter',dimension:'Pick two points or drag to measure',calibrate:'Mark two points a known distance apart',furniture:'Click to place · Esc to cancel',hand:'Drag to pan · V to select'}[tool];
     $('#hint').textContent=hint||'';$('#hint').hidden=!hint;
     document.querySelectorAll('.tool').forEach(t=>{
       const active=t.dataset.cmd==='tool:'+tool;
@@ -181,11 +188,14 @@ class Editor {
     const form=this.dialog((old?'Edit ':'')+names[type],text?'Type':linear?'Ruler':type==='ellipse'?'Circle':'Square',html,old?'Apply':'Create',data=>{
       let values={};
       if(text){
-        const size=length(data.size,u);
+        const size=old&&data.size===String(asUnit(old.size,u))?old.size:length(data.size,u);
         if(!data.text.trim())throw Error('Enter some text.');
+        if(old){
+          editLabel(old,{text:data.text,size});
+          this.changed(false,old);return;
+        }
         const w=Math.max(.2,data.text.length*size*.61),h=size*1.25;
-        values={text:data.text.trim(),size,w,h,name:data.text.trim().slice(0,40),x:old?old.x:a.x,y:old?old.y:a.y-h/2};
-        if(old?.area!=null){values.h=size*2.35;values.w=Math.max(w,2.4);}
+        values={text:data.text.trim(),size,w,h,name:data.text.trim().slice(0,40),x:a.x,y:a.y-h/2};
       }else{
         const w=length(data.w,u);
         if(linear){
@@ -195,7 +205,7 @@ class Editor {
         }else values={x:a.x,y:a.y,w,h:length(data.h,u),showDimensions:!!data.showDimensions,size:old?.size||this.board.dimensionStyle().size};
       }
       if(type==='rect'||type==='ellipse')values.sides=data.showDimensions?(old?.showDimensions?{...sides(old)}:{top:'auto',left:'auto'}):{};
-      if(old){Object.assign(old,values);this.changed();}
+      if(old){Object.assign(old,values);this.changed(false,old);}
       else this.add(create(type,this.active,values));
     });
     if(form.elements.showDimensions)form.elements.showDimensions.checked=!!old?.showDimensions;
@@ -223,6 +233,20 @@ class Editor {
       if(g<.00001)throw Error('Use grid spacing of at least 0.01 mm.');
       this.d.grid=g;
     }else if(o){
+      if(o.type==='text'&&['text','size','fontFamily','anchor','tracking'].includes(key)){
+        if(key==='text'&&!val.trim())throw Error('Enter some text.');
+        if(key==='size')val=length(val,u);
+        if(key==='fontFamily'&&!validFamily(val))throw Error('Invalid font.');
+        if(key==='anchor'&&!['start','middle','end'].includes(val))return;
+        if(key==='tracking')val=number(val,-1000,1000)/1000;
+        editLabel(o,{[key]:val});this.changed(false,o);return;
+      }
+      if(key==='rx'&&o.type==='rect'){
+        const radius=length(val,u,true);
+        if(radius<0)throw Error('Use a positive radius or zero.');
+        o.rx=o.ry=radius;
+        this.changed();return;
+      }
       if(key.startsWith('side-')||key==='unit'||key==='areaUnit'){
         if(val!=='auto'&&!Object.hasOwn(unitNames,val))return;
         if(key.startsWith('side-'))o.sides={...sides(o),[key.slice(5)]:val};
@@ -241,18 +265,20 @@ class Editor {
           if(['w','h'].includes(key)&&o.type==='group') {
             const other=key==='w'?'h':'w';o[other]*=n/o[key];
           }
-          if(key==='size'&&o.type==='text'){o.w*=n/o.size;o.h*=n/o.size;}
           o[key]=n;
         }
       } else if(['fill','stroke'].includes(key)){
         const c=val.trim().toLowerCase();
         if(!/^(#[0-9a-f]{6}|none)$/.test(c))throw Error('Use a hex color or None.');
         o[key]=c;
-      } else if(key==='opacity')o.opacity=number(val,0,100)/100;
+      } else if(key==='dash'){
+        const parts=val.trim()?val.trim().split(/\s+/).map(item=>length(item,u)):[];
+        if(parts.length>128)throw Error('Use at most 128 dash lengths.');
+        o.dash=parts;
+      } else if(['opacity','fillOpacity','strokeOpacity'].includes(key))o[key]=number(val,0,100)/100;
       else if(key==='area')o.area=number(val,0,1e10);
-      else if(key==='text'&&val.trim()){o.text=val.trim();o.name=o.text.slice(0,40);o.w=Math.max(.2,o.text.length*o.size*.61);}
     }
-    this.changed(true);
+    this.changed(true,o);
   }
   calibrated(measured){
     const o=this.chosen[0],u=this.d.unit;
@@ -284,6 +310,9 @@ class Editor {
         const w=child.w*k,h=child.h*k;
         const out={...child,layer:o.layer,x:pt.x-w/2,y:pt.y-h/2,w,h,angle:child.angle+o.angle,opacity:child.opacity*o.opacity,strokeWidth:child.strokeWidth*k};
         if(child.size)out.size=child.size*k;
+        if(child.dash)out.dash=child.dash.map(v=>v*k);
+        if(child.rx)out.rx=child.rx*k;
+        if(child.ry)out.ry=child.ry*k;
         if(child.dimSize)out.dimSize=child.dimSize*k;
         if(child.offset)out.offset=child.offset*k;
         return out;
@@ -304,6 +333,24 @@ class Editor {
   }
   projectFile(){
     download(this.snapshot,'application/json',this.d.name+'.svgfloor');
+  }
+  findText(){
+    const labels=this.d.objects.filter(o=>o.type==='text');
+    const layers=new Map(this.d.layers.map(l=>[l.id,l]));
+    const form=this.dialog('Find text','Search','<input type="search" aria-label="Find text" placeholder="Search text or layer name" autocomplete="off"><div class="findCount small gap"></div><div class="findResults"></div>');
+    const input=form.querySelector('input'),results=form.querySelector('.findResults');
+    const refresh=()=>{
+      const q=input.value.trim().toLowerCase();
+      const items=labels.filter(o=>(o.text+' '+layers.get(o.layer).name).toLowerCase().includes(q));
+      form.querySelector('.findCount').textContent=items.length+' of '+labels.length+' labels';
+      results.innerHTML=items.map(o=>{
+        const enabled=this.editable(o);
+        return '<button type="button" data-cmd="findLabel:'+o.id+'" '+(enabled?'':'disabled')+'><span>'+esc(o.text)+'</span><small>'+esc(layers.get(o.layer).name)+(enabled?'':' · Hidden or locked')+'</small></button>';
+      }).join('');
+      results.scrollTop=0;
+    };
+    form.onsubmit=e=>{e.preventDefault();results.querySelector('button:enabled')?.click();};
+    input.addEventListener('input',refresh);refresh();
   }
   async openPlans(){
     let plans=[];
@@ -328,23 +375,27 @@ class Editor {
       const art=readSVG(text,this.d.scale),u=this.d.unit,name=file.name.replace(/\.svg$/i,'').slice(0,80)||'Imported plan';
       const roots=art.layers.filter(l=>!l.parent).length,nested=art.layers.length-roots;
       const layerChoice=roots?'<label class="dimOption"><input type="checkbox" name="layers" checked>Preserve '+art.layers.length+' SVG layer'+(art.layers.length===1?'':'s')+(nested?' ('+nested+' nested)':'')+'</label>':'';
-      const html='<p class="small">'+esc(file.name)+'</p><label>Import into<select name="mode"><option value="new">New plan</option><option value="place">Current plan</option></select></label>'+layerChoice+
+      const labels=art.editable?.filter(o=>o.type==='text').length;
+      const native=art.editable?'<label class="dimOption"><input type="checkbox" name="editable" checked>Editable text and shapes'+(labels?' ('+labels+' labels)':'')+'</label>':'';
+      const html='<p class="small">'+esc(file.name)+'</p><label>Import into<select name="mode"><option value="new">New plan</option><option value="place">Current plan</option></select></label>'+layerChoice+native+
         '<div class="grid2 gap"><label>Source scale'+scaleList(art.scale)+'</label><label>Real width'+field('w',asUnit(art.width,u),u)+'</label></div>'+
         '<div class="gap small" id="importSize"></div><p class="small gap">Check the scale or enter a known width before importing. For two-point calibration, import as one object.</p>'+esc(art.layerError)+''+
         (art.stripped?'<p class="small">Some unsupported elements were removed. Only vector content and local references are kept.</p>':'');
       const form=this.dialog('Import SVG','Upload',html,'Import',data=>{
-        const w=length(data.w,u),h=w*art.height/art.width,s=scaleNumber(data.scale);
+        const s=scaleNumber(data.scale),sourceWidth=art.width*s/art.scale;
+        const w=data.w===String(asUnit(sourceWidth,u))?sourceWidth:length(data.w,u),h=w*art.height/art.width;
         const fresh=data.mode==='new',doc=fresh?blank(name,s,u):this.d;
         const pt=fresh?{x:0,y:0}:this.board.toWorld(this.board.middle());
         const frame={x:fresh?0:pt.x-w/2,y:fresh?0:pt.y-h/2,w,h};
         let incoming;
-        if(data.layers)incoming=importLayers(art,frame);
+        if(data.editable)incoming=placeEditable(art,frame,name);
+        else if(data.layers)incoming=importLayers(art,frame);
         else{
           const l={id:uid(),name,color:palette[0]};
           incoming={layers:[l],objects:[create('art',l.id,{name,...frame,view:art.view,markup:art.markup,strokeWidth:0})]};
         }
         if(fresh){
-          Object.assign(doc,incoming,{sheet:frame});
+          Object.assign(doc,incoming,{sourceInfo:art.sourceInfo,sheet:data.editable?sourceSheet(frame,incoming.objects):frame});
           this.load(doc);
         }else{
           doc.layers.unshift(...incoming.layers);doc.objects.push(...incoming.objects);
@@ -353,12 +404,16 @@ class Editor {
           this.active=incoming.layers.find(l=>usable(doc.layers,l))?.id||this.active;
           this.changed();
         }
-        if(!data.layers)this.select([incoming.objects[0].id]);
+        if(data.editable)this.notice('Imported '+incoming.layers.length+' layers · '+labels+' editable labels');
+        else if(!data.layers)this.select([incoming.objects[0].id]);
         else this.notice('Imported '+incoming.layers.length+' layers'+(nested?' including '+nested+' nested layers':''));
         this.board.fit();
       });
       const update=e=>{
         try{
+          if(form.elements.editable&&form.elements.layers){
+            form.elements.editable.disabled=!form.elements.layers.checked;
+          }
           const width=form.elements.w;
           if(e?.target===form.elements.scale)width.value=asUnit(art.width*scaleNumber(form.elements.scale.value)/art.scale,u);
           const w=length(width.value,u);
@@ -383,6 +438,8 @@ class Editor {
     if(side&&o){this.unitMenu(o,side,e);return;}
     let panel='';
     if(a.length===1){
+      if(['polygon','path'].includes(a[0].type))items.unshift(['editPoints',this.board.pointId?'Finish editing points':'Edit points','PenTool','A'],null);
+      if(a[0].type==='text')items.unshift(['editText','Edit text','Type'],null);
       if(a[0].type==='dimension')items.unshift(['dimensionUnit','Measurement unit','Ruler'],null);
       else if(sideKeys(a[0]).length)panel='<div class="contextSides">'+sideButtons(a[0])+'</div><hr>';
     }
@@ -402,7 +459,7 @@ class Editor {
   async command(cmd,anchor){
     const pos=anchor?.getBoundingClientRect();
     const [key,arg,subkey]=cmd.split(':'),d=this.d,b=this.board,chosen=this.chosen,o=chosen[0],layers=d.layers,l=layers.find(l=>l.id===arg);
-    const unselected=()=>d.objects.filter(o=>!this.ids.includes(o.id));
+    const unselected=()=>{const ids=new Set(this.ids);return d.objects.filter(o=>!ids.has(o.id));};
     const at=anchor||$('#project');
     const popup=items=>this.pop(at,menu(items));
     const confirmRename=(name,label,fn)=>this.dialog(label,'Pencil','<label>Name'+input('name',name)+'</label>','Rename',data=>{
@@ -411,6 +468,22 @@ class Editor {
     this.closeMenu();
     switch(key){
       case 'close':modal.close();break;
+      case 'findText':this.findText();break;
+      case 'findLabel':{
+        const label=d.objects.find(a=>a.id===arg);
+        if(!label||!this.editable(label))break;
+        modal.close();this.use('select');this.select([arg]);
+        b.focusObject(label);$('#sections').scrollTop=0;this.exact('text',label,label);break;
+      }
+      case 'editPoints':if(chosen.length===1&&['path','polygon'].includes(o.type)){
+        b.pointId=b.pointId===o.id?null:o.id;
+        if(touch())$('#panel').classList.remove('open');
+        if(b.pointId)this.notice('Drag a point to reshape · Alt ignores snapping · Esc to finish');
+        this.sidebar();b.overlay();
+      }break;
+      case 'editText':if(o?.type==='text')this.exact('text',o,o);break;
+      case 'set':this.select(d.objects.filter(a=>a.setId===arg&&this.editable(a)).map(a=>a.id));break;
+      case 'layerPage':this.layerPages[arg]=Number(subkey);this.sidebar();break;
       case 'tool':
         if(!['select','hand'].includes(arg)&&!this.available())break;
         if(arg==='furniture')this.pop(anchor||$('[data-cmd="tool:furniture"]'),library(),innerWidth>700);
@@ -481,7 +554,9 @@ class Editor {
       case 'toggle':{
         const target=['showArea','showDimensions','bold'].includes(arg)?o:d;
         if(['showArea','showDimensions'].includes(arg)&&!o.size)o.size=b.dimensionStyle().size;
-        target[arg]=!target[arg];this.changed();break;
+        target[arg]=!target[arg];
+        if(arg==='bold')editLabel(target,{});
+        this.changed(false,target===o?o:undefined);break;
       }
       case 'help':this.dialog('Keyboard shortcuts','Keyboard',shortcuts());break;
       case 'undo':this.history(true);break;
@@ -608,6 +683,7 @@ class Editor {
       if(ctrl&&k==='s'){e.preventDefault();e.target.blur();this.run(e.shiftKey?'projectFile':'save');}
       return;
     }
+    if(ctrl&&k==='f'){e.preventDefault();this.findText();return;}
     if(b.rulers.drag){if(k==='escape')b.rulers.cancel();return;}
     if(ctrl&&k===';'){e.preventDefault();this.run('guideToggle:'+(e.altKey?'lockGuides':'showGuides'));return;}
     const guide=b.rulers.selected&&this.d.guides.find(g=>g.id===b.rulers.selected);
@@ -628,6 +704,7 @@ class Editor {
       cmd={z:e.shiftKey?'redo':'undo',y:'redo',o:'open',s:e.shiftKey?'projectFile':'save',i:'import',g:e.shiftKey?'ungroup':'group',a:'selectAll',d:'duplicate',c:'copy',x:'cut',v:'paste',n:e.altKey?'new':null}[k];
       if(k==='v'&&!this.clipboard.length)return;
     }else{
+      if(k==='a'&&this.tool==='select'){e.preventDefault();this.run('editPoints');return;}
       if(k==='enter'&&this.tool==='path'){e.preventDefault();b.endPath();return;}
       const arrows={arrowleft:[-1,0],arrowright:[1,0],arrowup:[0,-1],arrowdown:[0,1]}[k];
       if(arrows&&this.ids.length){

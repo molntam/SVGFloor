@@ -1,4 +1,4 @@
-import {ancestry,usable} from './layers.js?v=11c0d3e60e';
+import {ancestry,usable} from './layers.js?v=d18f1eec68';
 import {icon} from './icons.js?v=f067f74fa7';
 import {esc,round,asUnit,label,formatArea,polygonArea,isLinear,unitNames,names,bounds,lineEnds,sides,sideNames,sideKeys} from './geometry.js?v=f175c62924';
 import {symbols} from './symbols.js?v=fcb2d2accc';
@@ -57,7 +57,17 @@ function measurements(o,d) {
   if(o.showArea||o.area!=null)html+=row('Area unit',unitSelect('areaUnit',o.areaUnit,d.unit,true));
   return html;
 }
-export function inspector(d,chosen) {
+function typeControls(o){
+  const family=o.fontFamily||'Arial, Helvetica, sans-serif';
+  const fonts=[family,'Inter, Arial, sans-serif','Arial, Helvetica, sans-serif','DejaVu Sans, Arial, sans-serif','Georgia, serif','Courier New, monospace'];
+  const families=[...new Map(fonts.reverse().map(f=>[f.split(',')[0],f])).values()].reverse();
+  const select=(key,label,values,current)=>row(label,'<select aria-label="'+label+'" data-key="'+key+'">'+values.map(([value,name])=>'<option value="'+esc(value)+'" '+(current===value?'selected':'')+'>'+esc(name)+'</option>').join('')+'</select>');
+  return '<hr>'+select('fontFamily','Font',families.map(f=>[f,f.split(',')[0]]),family)+
+    select('anchor','Alignment',[['start','Left'],['middle','Center'],['end','Right']],o.anchor||'middle')+
+    row('Tracking',field('tracking',round((o.tracking||0)*1000,3),'','','Letter spacing in thousandths of an em'))+
+    toggle('bold',o.bold,'Bold');
+}
+export function inspector(d,chosen,pointId) {
   if (!chosen.length) return settings(d);
   const single=chosen.length===1,o=single?chosen[0]:bounds(chosen),u=d.unit;
   const linear=isLinear(o),start=linear?lineEnds(o)[0]:o;
@@ -74,16 +84,22 @@ export function inspector(d,chosen) {
     if (o.type==='dimension') html+=row('Line offset',value('offset',o.offset||0))+row('Text size',value('size',o.size));
     const area=polygonArea(o);
     if(area!==null) html+='<div class="meta">Area<strong>'+formatArea(area,o.areaUnit||u)+'</strong></div>'+toggle('showArea',o.showArea,'Label area');
+    if(o.type==='rect')html+=row('Corner radius',value('rx',o.rx||0,'','Corner radius'));
+    if(o.type==='text')html+=typeControls(o);
     html+=measurements(o,d);
     if(o.type==='text'&&o.area!=null) html+=row('Area label',field('area',o.area,'m²'));
-    if (o.type==='text') html+=toggle('bold',o.bold,'Bold');
     html+='<hr>';
-    if(['rect','ellipse','text','polygon'].includes(o.type)) html+=row('Fill',colorField('fill',o.fill));
+    if(['rect','ellipse','text','polygon','path'].includes(o.type)) html+=row('Fill',colorField('fill',o.fill));
     if(['rect','ellipse','path','line','wall','dimension','polygon'].includes(o.type)){
       html+=row('Stroke',colorField('stroke',o.stroke))+row(o.type==='wall'?'Thickness':'Stroke width',value('strokeWidth',o.strokeWidth));
     }
+    if(o.dash)html+=row('Dash pattern',field('dash',o.dash.map(n=>asUnit(n,u)).join(' '),u,'','Dash lengths separated by spaces'));
+    if(o.fillOpacity!=null)html+=row('Fill opacity',field('fillOpacity',round(o.fillOpacity*100,2),'%'));
+    if(o.strokeOpacity!=null)html+=row('Stroke opacity',field('strokeOpacity',round(o.strokeOpacity*100,2),'%'));
     html+=row('Opacity',field('opacity',round(o.opacity*100,1),'%'));
     if(o.type==='art') html+='<div class="split gap">'+action('calibrate','Calibrate scale','Ruler')+action('ungroup','Ungroup')+'</div>';
+    if(o.type==='polygon'||o.type==='path')html+='<div class="split gap">'+action('editPoints',pointId===o.id?'Finish editing points':'Edit points','PenTool')+'</div>';
+    if(o.setId)html+='<button class="selectSet" data-cmd="set:'+o.setId+'" title="'+esc(o.setName)+'">'+icon('Group',15)+'<span>Select '+esc(o.setName)+'</span></button>';
     if (o.type==='group') html+='<div class="split gap">'+action('ungroup','Ungroup','Ungroup')+'</div>';
     if(o.type==='symbol') html+='<div class="split gap">'+action('flipX','Flip X','FlipHorizontal2')+action('flipY','Flip Y','FlipVertical2')+'</div>';
   } else {
@@ -95,10 +111,11 @@ export function inspector(d,chosen) {
   html+='<div class="split gap">'+btn('back','ArrowDownToLine','Send to back')+btn('front','ArrowUpToLine','Bring to front')+btn('rotate','RotateCw','Rotate 90°')+btn('duplicate','CopyPlus','Duplicate (Ctrl+D)')+btn('delete','Trash2','Delete','danger')+'</div>';
   return html;
 }
-export function layerList(d,active,expanded,selected) {
+export function layerList(d,active,expanded,selected,pages={}) {
   const counts=new Map();
   for(const l of d.layers)if(l.parent)counts.set(l.parent,(counts.get(l.parent)||0)+1);
-  return title('Layers','Layers','<small class="layerCount">'+d.layers.length+'</small>'+btn('addLayer','Plus','Add layer'))+d.layers.map(l=>{
+  const search=d.objects.some(o=>o.type==='text')?'<button class="findText" data-cmd="findText" aria-label="Find text">'+icon('Search',15)+'Find text<span class="space"></span><small>Ctrl + F</small></button>':'';
+  return title('Layers','Layers','<small class="layerCount">'+d.layers.length+'</small>'+btn('addLayer','Plus','Add layer'))+search+d.layers.map(l=>{
     const parents=ancestry(d.layers,l);
     if(parents.some(p=>!expanded.has(p.id)))return '';
     const opened=expanded.has(l.id),nested=counts.get(l.id);
@@ -113,7 +130,12 @@ export function layerList(d,active,expanded,selected) {
     </div>`;
     if(opened) {
       html+='<div class="layer child" '+indentStyle+'><button class="name" data-cmd="layerOptions:'+l.id+'">'+icon('Settings2',14)+'Layer options</button></div>';
-      html+=d.objects.filter(o=>o.layer===l.id).reverse().map(o=>`<div class="layer child ${selected.includes(o.id)?'active':''}" ${indentStyle}><button ${!usable(d.layers,l)?'disabled':''} class="name" title="${esc(o.name)}" data-cmd="select:${o.id}">${icon(typeIcons[o.type],14)}<span>${esc(o.name)}</span></button></div>`).join('');
+      const items=d.objects.filter(o=>o.layer===l.id).reverse(),limit=80;
+      const last=Math.max(0,Math.ceil(items.length/limit)-1),page=Math.min(pages[l.id]||0,last);
+      if(last)html+='<div class="layerPages">'+(page?btn('layerPage:'+l.id+':'+(page-1),'ChevronLeft','Previous objects'):'<span></span>')+
+        '<small>'+(page*limit+1)+'–'+Math.min((page+1)*limit,items.length)+' of '+items.length+'</small>'+
+        (page<last?btn('layerPage:'+l.id+':'+(page+1),'ChevronRight','Next objects'):'<span></span>')+'</div>';
+      html+=items.slice(page*limit,(page+1)*limit).map(o=>`<div class="layer child ${selected.includes(o.id)?'active':''}" ${indentStyle}><button ${!usable(d.layers,l)?'disabled':''} class="name" title="${esc(o.name)}" data-cmd="select:${o.id}">${icon(typeIcons[o.type],14)}<span>${esc(o.name)}</span></button></div>`).join('');
     }
     return html;
   }).join('');
@@ -126,5 +148,5 @@ export function library() {
     `<button data-cmd="symbol:${id}"><svg viewBox="-4 -4 ${w*100+8} ${h*100+8}">${d}</svg>${esc(name)}</button>`).join('')+'</div>';
 }
 export function shortcuts(){
-  return [['Select / pan','V / H or Space'],['Wall / rectangle / ellipse','W / M / L'],['Line / pen / text','\\ / P / T'],['Dimension / furniture','D / F'],['Enter exact dimensions','Click once with tool'],['Constrain / ignore snaps','Shift / Alt'],['Add to selection','Shift + click'],['Move / larger step','Arrows / Shift + arrows'],['Duplicate / rotate 90°','Ctrl + D / R'],['Copy, cut, paste','Ctrl + C, X, V'],['Group / ungroup','Ctrl + G / Ctrl + Shift + G'],['Undo / redo','Ctrl + Z / Ctrl + Shift + Z'],['Grid / fit view','G / 0'],['New guide','Drag from ruler'],['Show or hide guides','Ctrl + ;'],['Edit a guide','Double-click'],['Snap guide to grid','Shift + drag'],['Zoom','Wheel or + / −'],['Save / open / import','Ctrl + S / O / I'],['Finish pen / cancel','Enter / Esc']].map(([a,b])=>`<div class="keys">${a}<kbd>${b}</kbd></div>`).join('')+'<p class="gap small">On Mac, use ⌘ in place of Ctrl. Right-click a layer for more options. Double-click a shape to edit its measurements.</p>';
+  return [['Select / pan','V / H or Space'],['Wall / rectangle / ellipse','W / M / L'],['Line / pen / text','\\ / P / T'],['Dimension / furniture','D / F'],['Find text','Ctrl + F'],['Edit points on selected path','A'],['Edit a label','T + click or double-click'],['Enter exact dimensions','Click once with tool'],['Constrain / ignore snaps','Shift / Alt'],['Add to selection','Shift + click'],['Move / larger step','Arrows / Shift + arrows'],['Duplicate / rotate 90°','Ctrl + D / R'],['Copy, cut, paste','Ctrl + C, X, V'],['Group / ungroup','Ctrl + G / Ctrl + Shift + G'],['Undo / redo','Ctrl + Z / Ctrl + Shift + Z'],['Grid / fit view','G / 0'],['New guide','Drag from ruler'],['Show or hide guides','Ctrl + ;'],['Edit a guide','Double-click'],['Snap guide to grid','Shift + drag'],['Zoom','Wheel or + / −'],['Save / open / import','Ctrl + S / O / I'],['Finish pen / cancel','Enter / Esc']].map(([a,b])=>`<div class="keys">${a}<kbd>${b}</kbd></div>`).join('')+'<p class="gap small">On Mac, use ⌘ in place of Ctrl. Right-click a layer for more options. Double-click a shape to edit its measurements.</p>';
 }

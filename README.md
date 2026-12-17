@@ -25,7 +25,14 @@ The drawing scale remains available at the bottom right. The zoom control at the
 
 SVG import accepts vector shapes, paths, local references, groups, text, gradients and basic CSS class styles. **Preserve SVG layers** is checked when layers are found. It preserves Inkscape layer names, nested layers, visibility, locks and drawing order. The importer also recognizes Illustrator layer markers and uses named top-level groups if the file lacks explicit layers. The Layers panel shows the total count including sublayers. Expand the arrows to see the contents. Hiding or locking a parent applies to the whole branch.
 
-Reimport the original SVG to recover layers from a drawing previously imported as one object. You can still uncheck the layer option to use a single reference object. Individual shapes and groups in layered imports are selectable. Large sets of paths are batched for performance. Choose **Ungroup** to separate the next level of groups. Simple rectangles, circles, ellipses, lines, polygons and text become native objects when separated. Complex parts stay as scalable vectors. To trace a reference plan, lock its layer and add another one.
+### Editable text and shapes
+
+When **Editable text and shapes** is checked, single-line labels, basic shapes and supported paths become individual objects. The import dialog shows the number of labels detected. Their font, alignment, letter spacing, rotation and position are preserved. Reimport the original SVG if a previous project still treats the drawing as a single piece of artwork.
+
+- Double-click a label, press **T** and click it, or select it and edit **Text** in the sidebar. Use **Find text** above the layers or press **Ctrl + F** to locate a label by its words or layer. Select a result to zoom in and edit it. Reveal or unlock the layer first if needed.
+- Select a path or polygon and press **A** or click **Edit points**. Drag the square anchors or the round curve handles. Press **Esc** when finished. Use the end handles directly on straight lines.
+- Select an individual part, then use the **Select** button with its original group name in the sidebar to select related artwork together. Save as a project to retain editability, hidden layers and guide positions.
+- Compound paths keep their outlines and holes. Text originally converted to outlines in another program remains a path. Complex elements such as masks, gradients, text spans or unsupported path commands retain the original artwork import mode. Use **Ungroup** to separate supported elements, or import as a single reference object for tracing.
 
 SVG files may describe a physical page in mm, cm, in or pt. Unitless dimensions and px use 96 pixels per inch. The importer uses the SVGFloor scale attribute or a scale such as 1:100 in the title or description when available. Choose the source scale or enter the actual plan width. For two-point calibration, import as one object and use **Calibrate scale** to mark two points a known distance apart. Verify an important measurement before using a drawing for layout decisions.
 
@@ -47,6 +54,7 @@ The importer removes active content, external resources and embedded images. Som
 | M, L, W, backslash | Rectangle, ellipse, wall, line |
 | P, Enter | Add path points, finish open path. Click the first point to close a polygon |
 | T, D, F | Text, dimension, furniture library |
+| Ctrl + F, A | Find text, edit selected path points |
 | Shift, Alt | Constrain drawing or movement, temporarily bypass snapping |
 | Arrow keys, Shift + arrows | Nudge by one or ten steps |
 | Ctrl + D, R, Delete | Duplicate, rotate 90°, delete |

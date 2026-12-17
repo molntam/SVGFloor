@@ -110,7 +110,9 @@ export function planLayers(root) {
     let pending=[];
     function flush(){
       if(!pending.length)return;
-      const target=current||make({attrs:new Map()},null,'Artwork '+(++serial));
+      const label=pending.length===1&&container(pending[0])&&pending[0].name;
+      const target=current||make({attrs:new Map()},null,label||'Artwork '+(++serial));
+      for(const child of pending){child.layerId=target.id;child.slot=target.children.length;}
       const batch=pending.length>250?200:1;
       for(let i=0;i<pending.length;i+=batch){
         const nodes=pending.slice(i,i+batch),body=nodes.map(c=>c.markup).join('');
