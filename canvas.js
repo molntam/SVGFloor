@@ -109,8 +109,8 @@ export class Board {
   }
   handle(p,id,cursor='move',roundHandle=false) {
     const n=(matchMedia('(pointer:coarse)').matches?6:4)/this.k;
-    return `<g data-handle="${id}" style="cursor:${cursor};pointer-events:all">
-      <circle cx="${p.x}" cy="${p.y}" r="${n*2}" fill="transparent"/>
+    return `<g data-handle="${id}" style="cursor:${cursor};pointer-events:fill">
+      <circle cx="${p.x}" cy="${p.y}" r="${n*2}" fill="transparent" stroke="none" stroke-width="0"/>
       <rect x="${p.x-n}" y="${p.y-n}" width="${n*2}" height="${n*2}" rx="${roundHandle?n:1/this.k}" fill="white" stroke="${blue}" stroke-width="1.5" vector-effect="non-scaling-stroke"/></g>`;
   }
   overlay(){
@@ -124,7 +124,8 @@ export class Board {
         html+=segment(a,b)+this.handle(a,'a')+this.handle(b,'b');
         if(o.type==='dimension') html+=this.handle(add(center(o),vector(o.offset||0,o.angle+90)),'offset','move',true);
       } else {
-        const c=center(o),ps=corners(o),top=midpoint(ps[0],ps[1]),rot=add(top,vector(25/k,o.angle-90));
+        const c=center(o),ps=corners(o),top=o.showDimensions?ps[1]:midpoint(ps[0],ps[1]);
+        const rot=add(top,vector(25/k,o.angle-(o.showDimensions?42:90)));
         html+=outline(o,`transform="rotate(${o.angle} ${c.x} ${c.y})"`);
         html+=segment(top,rot)+this.handle(rot,'rotate','grab',true);
         ps.forEach((p,i)=>{
@@ -277,7 +278,7 @@ export class Board {
   resize(d,raw,e){
     const o=this.app.chosen[0],a=d.before[0],h=d.handle,c=center(a);
     if(h==='rotate'){
-      let value=normalize(angle(c,raw)+90);
+      let value=normalize(a.angle+angle(c,raw)-angle(c,d.raw));
       if(e.shiftKey)value=Math.round(value/15)*15;
       o.angle=round(value,2);return;
     }

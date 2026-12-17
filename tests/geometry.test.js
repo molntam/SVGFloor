@@ -68,3 +68,16 @@ test('Dimension labels follow the scale of a resized group',()=>{
   d.objects.push(group);
   assert.match(exportSvg(d).svg,/4\.00 m</);
 });
+test('Selection handles keep an eight-pixel hit radius independent of view scale',async()=>{
+  const {Board}=await import('../canvas.js');
+  const original=globalThis.matchMedia;
+  globalThis.matchMedia=()=>({matches:false});
+  try {
+    for(const k of [1,55,448,10000]){
+      const handle=Board.prototype.handle.call({k},{x:0,y:0},'e');
+      assert.match(handle,/pointer-events:fill/);
+      assert.match(handle,/stroke-width="0"/);
+      assert.equal(round(Number(handle.match(/ r="([\d.]+)"/)[1])*k),8);
+    }
+  } finally {globalThis.matchMedia=original;}
+});

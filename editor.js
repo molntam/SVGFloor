@@ -3,7 +3,7 @@ import {blank,names,uid,create,palette,add,sub,bounds,center,number,esc,length,r
 import {demo} from './symbols.js?v=f0176b138e';
 import {exportSvg} from './render.js?v=a51df8d430';
 import {download,store,readProject,readSVG,separateArt,makePNG,printPlan} from './files.js?v=a3a008b0ea';
-import {Board} from './canvas.js?v=fa2b4b48f3';
+import {Board} from './canvas.js?v=2da380ea00';
 import {$,tools,initUI,btn,action,menu,title,field,input,row,inspector,layerList,library,shortcuts} from './ui.js?v=6f1fcd3b3f';
 
 const modal=$('#modal'),flyout=$('#flyout'),tip=$('#tip');
