@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#ffffff">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' blob: data:; connect-src 'none'; base-uri 'none'; object-src 'none'; form-action 'none'">
+  <title>SVGFloor · Floor plan editor</title>
+  <link rel="icon" href="./assets/logo.svg">
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./editor.js"></script>
+</head>
+<body>
+  <header>
+    <div class="brand"><img src="./assets/logo.svg" alt="" width="34"><span>SVGFloor</span></div>
+    <i class="divider"></i>
+    <button id="project" data-cmd="projects" aria-haspopup="menu" title="Project menu"><span id="projectName"></span><i data-icon="ChevronDown"></i></button>
+    <button id="saved" data-cmd="open" title="Browse saved plans"></button>
+    <span class="space"></span>
+    <div class="history">
+      <button data-cmd="undo" data-icon="Undo2" title="Undo (Ctrl+Z)"></button>
+      <button data-cmd="redo" data-icon="Redo2" title="Redo (Ctrl+Shift+Z)"></button>
+    </div>
+    <i class="divider"></i>
+    <button class="action" data-cmd="import" title="Import SVG (Ctrl+I)"><i data-icon="Upload"></i><span>Import SVG</span></button>
+    <button class="action outline" data-cmd="save" title="Save project (Ctrl+S)"><i data-icon="Save"></i><span>Save</span></button>
+    <button class="action primary" data-cmd="export" title="Export plan" aria-haspopup="menu"><i data-icon="Download"></i><span>Export</span><i data-icon="ChevronDown"></i></button>
+    <button id="openPanel" data-cmd="sidebar" data-icon="PanelRight" title="Plan settings and layers"></button>
+  </header>
+  <main>
+    <section id="workspace" aria-label="Drawing area">
+      <div id="viewport">
+        <svg id="stage" xmlns="http://www.w3.org/2000/svg" role="application" aria-label="Editable floor plan" tabindex="0">
+          <defs id="gridDef"></defs>
+          <rect id="paper" width="100%" height="100%"/>
+          <g id="drawing"></g>
+          <g id="overlay"></g>
+        </svg>
+        <div id="readout" hidden></div>
+      </div>
+      <canvas id="rulerX"></canvas><canvas id="rulerY"></canvas>
+      <button id="origin" data-cmd="units" title="Ruler units">m</button>
+      <nav id="toolbar" aria-label="Drawing tools"></nav>
+      <div id="zoom">
+        <button data-cmd="out" data-icon="Minus" title="Zoom out (−)"></button>
+        <button data-cmd="zoom" id="zoomValue" title="Zoom options"></button>
+        <button data-cmd="in" data-icon="Plus" title="Zoom in (+)"></button>
+        <i class="divider"></i>
+        <button data-cmd="fit" data-icon="Maximize" title="Fit plan to view (0)"></button>
+      </div>
+      <div id="scaleFoot">
+        <div id="scaleBar"></div>
+        <button data-cmd="scale" id="scaleValue" title="Drawing scale"></button>
+      </div>
+      <div id="hint" hidden></div>
+      <div id="drop" hidden>Drop SVG or project file</div>
+    </section>
+    <aside id="panel" aria-label="Inspector">
+      <div class="mobile-head">Inspector<button data-cmd="sidebar" data-icon="X" title="Close inspector"></button></div>
+      <div id="sections">
+        <section id="properties"></section>
+        <section id="layers"></section>
+      </div>
+      <button id="shortcuts" data-cmd="help"><i data-icon="Keyboard"></i>Keyboard shortcuts<span class="space"></span><kbd>?</kbd></button>
+    </aside>
+  </main>
+  <div id="flyout" hidden></div>
+  <div id="tip" role="tooltip" hidden></div>
+  <div id="notice" role="status" hidden></div>
+  <dialog id="modal"></dialog>
+  <input hidden type="file" id="file">
+  <noscript>Enable JavaScript to edit floor plans.</noscript>
+</body>
+</html>
