@@ -1,5 +1,5 @@
-import {esc,label,round,units,normalize,center,paperSize,bounds,formatArea,polygonArea,fitStep,dimensionSize} from './geometry.js';
-import {symbolSVG} from './symbols.js';
+import {esc,label,round,units,normalize,center,paperSize,bounds,formatArea,polygonArea,fitStep,dimensionSize} from './geometry.js?v=768a7599a0';
+import {symbolSVG} from './symbols.js?v=f0176b138e';
 export const ns='http://www.w3.org/2000/svg';
 export const nsHeader='xmlns="'+ns+'" xmlns:xlink="http://www.w3.org/1999/xlink"';
 export const transform=o=>`translate(${o.x} ${o.y}) rotate(${o.angle} ${o.w/2} ${o.h/2})`+

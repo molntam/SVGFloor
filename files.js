@@ -1,6 +1,6 @@
-import {blank,create,uid,names,units,number,esc,lineBetween,pointsShape} from './geometry.js';
-import {symbols} from './symbols.js';
-import {ns,nsHeader} from './render.js';
+import {blank,create,uid,names,units,number,esc,lineBetween,pointsShape} from './geometry.js?v=768a7599a0';
+import {symbols} from './symbols.js?v=f0176b138e';
+import {ns,nsHeader} from './render.js?v=a51df8d430';
 
 const tags=new Set('svg g defs rect circle ellipse line path polygon polyline text tspan use clipPath mask symbol marker pattern linearGradient radialGradient stop'.split(' '));
 const geometry=new Set('x y x1 y1 x2 y2 width height cx cy dx dy r rx ry fx fy fr d points transform viewBox gradientTransform gradientUnits spreadMethod patternTransform patternUnits patternContentUnits offset markerWidth markerHeight markerUnits refX refY orient maskUnits maskContentUnits clipPathUnits preserveAspectRatio textLength lengthAdjust rotate'.split(' '));

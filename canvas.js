@@ -1,8 +1,8 @@
-import {icon} from './icons.js';
-import {$} from './ui.js';
-import {angle,asUnit,add,sub,bounds,box,center,clamp,corners,create,distance,fitStep,isLinear,label,lineBetween,lineEnds,midpoint,normalize,pointsShape,rotate,round,units,vector} from './geometry.js';
-import {drawing,gridMarkup,paintRuler,shape,transform,visible} from './render.js';
-import {furniture} from './symbols.js';
+import {icon} from './icons.js?v=f067f74fa7';
+import {$} from './ui.js?v=6f1fcd3b3f';
+import {angle,asUnit,add,sub,bounds,box,center,clamp,corners,create,distance,fitStep,isLinear,label,lineBetween,lineEnds,midpoint,normalize,pointsShape,rotate,round,units,vector} from './geometry.js?v=768a7599a0';
+import {drawing,gridMarkup,paintRuler,shape,transform,visible} from './render.js?v=a51df8d430';
+import {furniture} from './symbols.js?v=f0176b138e';
 
 const blue='#315eea';
 const same=(a,b)=>a.x===b.x&&a.y===b.y;

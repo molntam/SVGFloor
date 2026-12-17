@@ -1,6 +1,6 @@
-import {icon} from './icons.js';
-import {esc,round,asUnit,label,formatArea,polygonArea,isLinear,unitNames,names,bounds,lineEnds} from './geometry.js';
-import {symbols} from './symbols.js';
+import {icon} from './icons.js?v=f067f74fa7';
+import {esc,round,asUnit,label,formatArea,polygonArea,isLinear,unitNames,names,bounds,lineEnds} from './geometry.js?v=768a7599a0';
+import {symbols} from './symbols.js?v=f0176b138e';
 export const $=s=>document.querySelector(s);
 export const tools=[
   ['select','MousePointer2','Selection','V'],['hand','Hand','Hand','H'],null,

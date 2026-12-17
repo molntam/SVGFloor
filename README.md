@@ -50,6 +50,6 @@ Use Command in place of Ctrl on macOS. Right-click a layer or expand it to acces
 
 ## Development
 
-Serve this directory over HTTP using `npm start` or `python3 -m http.server 8080`. Run the geometry and project tests with `npm test` on Node.js 22 or newer. The deployed source is the root of `gh-pages`. To publish a tested version from main, fast-forward that branch with `git push origin main:gh-pages`.
+Serve this directory over HTTP using `npm start` or `python3 -m http.server 8080`. Run the geometry and project tests with `npm test` on Node.js 22 or newer. Before committing a release, run `npm run revision` to update asset URLs for browser caches. The deployed source is the root of `gh-pages`. To publish a tested version from main, fast-forward that branch with `git push origin main:gh-pages`.
 
 Inter is distributed under the [SIL Open Font License](assets/Inter-OFL.txt). Toolbar icons include [Lucide](assets/Lucide-LICENSE.txt). Fonts, icons and example symbols are served from this repository.
