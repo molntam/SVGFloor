@@ -180,7 +180,8 @@ export function importLayers(art,frame,measure=measureLayerParts) {
     layers.push(layer);
     for(const part of parts){
       const b=boxes[i++]||{},x=Number.isFinite(b.x)?b.x:vx,y=Number.isFinite(b.y)?b.y:vy;
-      const bw=b.width>0?b.width:b.height>0?.0001:vw,bh=b.height>0?b.height:b.width>0?.0001:vh;
+      // Round-capped paths can be a single point. Keep the transform invertible without adding a second page.
+      const bw=b.width===0?.0001:b.width||vw,bh=b.height===0?.0001:b.height||vh;
       const lineAxis=b.width>0&&b.height===0?'x':b.height>0&&b.width===0?'y':undefined;
       objects.push(create('art',layer.id,{name:part.name,slot:part.slot,inkOnly:true,lineAxis,markup:part.markup,
         view:[x,y,bw,bh],x:frame.x+(x-vx)*sx,y:frame.y+(y-vy)*sy,w:bw*sx,h:bh*sy,strokeWidth:0}));

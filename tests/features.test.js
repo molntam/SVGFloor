@@ -84,6 +84,16 @@ test('Plain SVG files retain the single artwork option',t=>{
   assert.match(art.markup,/sf_local_b/);
 });
 
+test('A zero-length path within a layer does not enlarge the imported page',t=>{
+  svgDocument(t,[layer('Grid',[node('path',{d:'M2000 16000H2000','stroke-linecap':'round',stroke:'#123456'})])]);
+  const art=readSVG('',100);
+  const d={...blank('Grid',100),sheet,...importLayers(art,sheet,()=>[{x:2000,y:16000,width:0,height:0}])};
+  const page=exportSvg(d);
+  assert.deepEqual([page.mmW,page.mmH],[420,297]);
+  assert.match(page.svg,/M2000 16000H2000/);
+  assert.doesNotMatch(page.svg,/NaN|Infinity/);
+});
+
 test('Dimensions follow the measured edge and respect each unit after resizing and reopening',()=>{
   const d=blank(),id=d.layers[0].id;
   const r=create('rect',id,{w:2,h:.8,showArea:true,areaUnit:'cm'});

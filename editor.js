@@ -4,7 +4,7 @@ import {icon} from './icons.js?v=f067f74fa7';
 import {blank,names,uid,create,palette,add,sub,bounds,center,number,esc,length,round,asUnit,label,isLinear,lineEnds,lineBetween,vector,rotate,unitNames,scales,normalize,paperSize,sides,sideNames,sideKeys,toggleSide} from './geometry.js?v=f175c62924';
 import {demo} from './symbols.js?v=fcb2d2accc';
 import {exportSvg} from './render.js?v=d50e5da30e';
-import {download,store,readProject,readSVG,importLayers,separateArt,makePNG,printPlan} from './files.js?v=43cd4e63fe';
+import {download,store,readProject,readSVG,importLayers,separateArt,makePNG,printPlan} from './files.js?v=77dbd0a7d4';
 import {Board} from './canvas.js?v=91a83783e6';
 import {$,tools,initUI,btn,action,menu,title,field,input,row,inspector,layerList,library,shortcuts,sideButtons,unitSelect} from './ui.js?v=50eb95296b';
 
