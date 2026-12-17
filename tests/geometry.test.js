@@ -49,3 +49,22 @@ test('Reject unsafe or malformed project fields',()=>{
   const x=demo();x.grid=0;
   assert.throws(()=>readProject(JSON.stringify(x)));
 });
+test('Live width, height and area labels use mm precision',()=>{
+  const d=blank(),a=create('rect',d.layers[0].id,{w:18.085,h:4.15,showDimensions:true,showArea:true});
+  d.objects.push(a);
+  const {svg}=exportSvg(d);
+  assert.match(svg,/18\.085 m</);
+  assert.match(svg,/4\.15 m</);
+  a.w=2;a.h=.8;
+  const edited=exportSvg(readProject(JSON.stringify(d))).svg;
+  assert.match(edited,/2\.00 m</);
+  assert.match(edited,/1\.6 m²</);
+  assert.doesNotMatch(edited,/18\.085 m/);
+});
+test('Dimension labels follow the scale of a resized group',()=>{
+  const d=blank(),layer=d.layers[0].id;
+  const dim=create('dimension',layer,{w:2,h:0,offset:.3});
+  const group=create('group',layer,{w:4,h:2,baseW:2,baseH:1,children:[dim]});
+  d.objects.push(group);
+  assert.match(exportSvg(d).svg,/4\.00 m</);
+});

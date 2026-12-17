@@ -1,13 +1,13 @@
-import {esc,label,round,units,normalize,center,paperSize,bounds,formatArea,polygonArea,fitStep} from './geometry.js';
+import {esc,label,round,units,normalize,center,paperSize,bounds,formatArea,polygonArea,fitStep,dimensionSize} from './geometry.js';
 import {symbolSVG} from './symbols.js';
 export const ns='http://www.w3.org/2000/svg';
 export const nsHeader='xmlns="'+ns+'" xmlns:xlink="http://www.w3.org/1999/xlink"';
 export const transform=o=>`translate(${o.x} ${o.y}) rotate(${o.angle} ${o.w/2} ${o.h/2})`+
   (o.flipX||o.flipY?` translate(${o.flipX?o.w:0} ${o.flipY?o.h:0}) scale(${o.flipX?-1:1} ${o.flipY?-1:1})`:'');
 const font='font-family="Arial, Helvetica, sans-serif" text-anchor="middle"';
-function dimension(o,unit,edit) {
+function dimension(o,unit,edit,scaleFactor) {
   const {w,stroke,strokeWidth}=o, d=o.offset||0, s=o.size||.23, sign=d>=0?1:-1, t=s*.42;
-  const text=label(w,unit),gap=s*(text.length*.27+.46),over=gap*2>w-.22;
+  const text=label(w*scaleFactor,unit),gap=s*(text.length*.27+.46),over=gap*2>w-s;
   const reverse=normalize(o.angle)>90 && normalize(o.angle)<=270;
   const edge=d+sign*s*.67, start=sign*Math.min(.1,Math.abs(d));
   const y=over?d+sign*s*1.12:d;
@@ -18,7 +18,7 @@ function dimension(o,unit,edit) {
     ${edit?`<path d="M0 ${d}H${w}" stroke="transparent" stroke-width="12" vector-effect="non-scaling-stroke"/>`:''}</g>
     <text ${font} fill="${stroke}" font-size="${s}" font-weight="500" x="${w/2}" y="${y+s*.345}" transform="rotate(${reverse?180:0} ${w/2} ${y})">${text}</text>`;
 }
-export function shape(o,u,edit=false) {
+export function shape(o,u,edit=false,scaleFactor=1) {
   const {w,h,type}=o,attrs=`fill="${o.fill}" stroke="${o.stroke}" stroke-width="${o.strokeWidth}" stroke-linejoin="round"`;
   let result='';
   if (type==='rect') result=`<rect width="${w}" height="${h}" ${attrs}/>`;
@@ -32,7 +32,7 @@ export function shape(o,u,edit=false) {
     result=`<path d="M0 0H${w}" ${attrs}/>`;
     if (edit) result+=`<path d="M0 0H${w}" fill="none" stroke="transparent" stroke-width="12" vector-effect="non-scaling-stroke"/>`;
   }
-  if (type==='dimension') result=dimension(o,u,edit);
+  if (type==='dimension') result=dimension(o,u,edit,scaleFactor);
   if (type==='text') {
     const s=o.size||.26, hasArea=Number.isFinite(o.area);
     result=`<text ${font} fill="${o.fill}" font-size="${s}" font-weight="${o.bold?700:400}" x="${w/2}" y="${h/2+s*(hasArea?-.3:.35)}">${esc(o.text)}</text>`;
@@ -43,13 +43,21 @@ export function shape(o,u,edit=false) {
     const [x,y,bw,bh]=o.view;
     result=`<g transform="scale(${w/bw} ${h/bh}) translate(${-x} ${-y})">${o.markup.replaceAll('sf_local_',o.id+'_')}</g>`;
   }
-  if (type==='group') result=`<g transform="scale(${w/o.baseW} ${h/o.baseH})">${o.children.map(child=>item(child,u)).join('')}</g>`;
-  if (o.showArea && polygonArea(o)!==null) result+=`<text ${font} fill="#22304a" font-size=".23" x="${w/2}" y="${h/2+.08}">${formatArea(polygonArea(o),u)}</text>`;
+  if (type==='group') result=`<g transform="scale(${w/o.baseW} ${h/o.baseH})">${o.children.map(child=>item(child,u,false,scaleFactor*w/o.baseW)).join('')}</g>`;
+  if (o.showDimensions && ['rect','ellipse'].includes(type)) {
+    const s=dimensionSize(o),style={stroke:'#425572',strokeWidth:s/14,size:s,offset:-s*2.35};
+    result+=dimension({...style,w,angle:o.angle},u,false,scaleFactor);
+    result+='<g transform="translate(0 '+h+') rotate(-90)">'+dimension({...style,w:h,angle:o.angle-90},u,false,scaleFactor)+'</g>';
+  }
+  if (o.showArea && polygonArea(o)!==null) {
+    const text=formatArea(polygonArea(o)*scaleFactor**2,u),size=Math.min(dimensionSize(o),w/(text.length*.62));
+    result+=`<text ${font} fill="#22304a" font-size="${size}" x="${w/2}" y="${h/2+size*.35}">${text}</text>`;
+  }
   if (edit && ['art','text','symbol','group'].includes(type)) result=`<rect width="${w}" height="${h}" fill="transparent"/>`+result;
   return result;
 }
-export function item(o,u,edit=false) {
-  return `<g ${edit?'data-id="'+o.id+'"':'aria-label="'+esc(o.name)+'"'} transform="${transform(o)}" opacity="${o.opacity}">${shape(o,u,edit)}</g>`;
+export function item(o,u,edit=false,scaleFactor=1) {
+  return `<g ${edit?'data-id="'+o.id+'"':'aria-label="'+esc(o.name)+'"'} transform="${transform(o)}" opacity="${o.opacity}">${shape(o,u,edit,scaleFactor)}</g>`;
 }
 export function visible(doc) {
   return doc.layers.slice().reverse().filter(l=>!l.hidden).flatMap(l=>doc.objects.filter(o=>o.layer===l.id));

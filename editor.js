@@ -43,14 +43,14 @@ class Editor {
       if(explicit)this.projectFile();
     }
   }
-  changed(){
+  changed(keepFields=false){
     const next=JSON.stringify(this.d);
     if(this.snapshot!==next){
       this.undo.push(this.snapshot);
       while(this.undo.length>80||this.undo.length>1&&this.undo.length*next.length>24000000)this.undo.shift();
       this.redo=[];this.snapshot=next;this.persist();
     }
-    this.refresh();
+    this.refresh(keepFields);
   }
   history(back){
     const from=back?this.undo:this.redo,to=back?this.redo:this.undo;
@@ -60,14 +60,26 @@ class Editor {
     this.snapshot=from.pop();this.d=JSON.parse(this.snapshot);
     this.board.reScale(prev);this.persist();this.refresh();
   }
-  refresh(){
+  refresh(keepFields=false){
     this.ids=this.chosen.filter(o=>this.editable(o)).map(o=>o.id);
     if(!this.d.layers.some(l=>l.id===this.active))this.active=this.d.layers[0].id;
     $('#projectName').textContent=this.d.name;
     document.title=this.d.name+' · SVGFloor';
     $('[data-cmd="undo"]').disabled=!this.undo.length;
     $('[data-cmd="redo"]').disabled=!this.redo.length;
-    this.board.render();this.board.updateView();this.sidebar();
+    this.board.render();this.board.updateView();
+    if(keepFields)this.syncFields();else this.sidebar();
+  }
+  syncFields(){
+    const next=document.createElement('div');
+    next.innerHTML=inspector(this.d,this.chosen);
+    const current=$('#properties');
+    const inputs=current.querySelectorAll('input');
+    next.querySelectorAll('input').forEach((el,i)=>{
+      if(inputs[i]){inputs[i].value=el.value;inputs[i].defaultValue=el.value;}
+    });
+    if(next.querySelector('.meta'))current.querySelector('.meta').innerHTML=next.querySelector('.meta').innerHTML;
+    $('#layers').innerHTML=layerList(this.d,this.active,this.expanded,this.ids);
   }
   sidebar(){
     $('#properties').innerHTML=inspector(this.d,this.chosen);
@@ -135,6 +147,11 @@ class Editor {
         const error=modal.querySelector('.error');error.textContent=err.message;error.hidden=false;
       }
     };
+    const hideRedundantUnit=el=>{
+      const suffix=el.nextElementSibling;
+      if(suffix&&/^(m|mm|cm|in|ft)$/.test(suffix.textContent))suffix.hidden=/[a-z"′″']/i.test(el.value);
+    };
+    form.addEventListener('input',e=>hideRedundantUnit(e.target));
     const f=form.querySelector('input:not([type=hidden])');
     if(f){f.focus();f.select();}
     return form;
@@ -151,8 +168,9 @@ class Editor {
     let html=text?'<label>Text'+input('text',old?.text||'',500)+'</label><div class="gap">'+measure('size','Text height',old?.size||.26)+'</div>':
       '<div class="grid2">'+measure('w',linear?'Length':'Width',old?.w||2)+
       (linear?'<label>Angle'+field('angle',old?.angle!==undefined?round(old.angle,4):0,'°')+'</label>':measure('h','Height',old?.h||1))+'</div>';
+    if(type==='rect'||type==='ellipse')html+='<label class="dimOption"><input type="checkbox" name="showDimensions">Show dimensions on plan</label>';
     if(type==='wall')html+='<div class="gap">'+measure('strokeWidth','Thickness',old?.strokeWidth||.16)+'</div>';
-    html+='<div class="small gap">Scale 1:'+this.d.scale+' · Enter lengths in '+u+' or include a unit, such as 80 cm.</div><div class="small" id="onPaper"></div>';
+    html+='<div class="small gap">Scale 1:'+this.d.scale+' · Use '+u+' or type a unit like 80 cm.</div><div class="small" id="onPaper"></div>';
     const form=this.dialog((old?'Edit ':'')+names[type],text?'Type':linear?'Ruler':type==='ellipse'?'Circle':'Square',html,old?'Apply':'Create',data=>{
       let values={};
       if(text){
@@ -166,11 +184,12 @@ class Editor {
         if(linear){
           values=lineBetween(a,add(a,vector(w,number(data.angle))));
           if(type==='wall')values.strokeWidth=length(data.strokeWidth,u);
-        }else values={x:a.x,y:a.y,w,h:length(data.h,u)};
+        }else values={x:a.x,y:a.y,w,h:length(data.h,u),showDimensions:!!data.showDimensions,size:old?.size||this.board.dimensionStyle().size};
       }
       if(old){Object.assign(old,values);this.changed();}
       else this.add(create(type,this.active,values));
     });
+    if(form.elements.showDimensions)form.elements.showDimensions.checked=!!old?.showDimensions;
     if(!text){
       form.oninput=()=>{
         let str='';
@@ -217,7 +236,7 @@ class Editor {
       else if(key==='area')o.area=number(val,0,1e10);
       else if(key==='text'&&val.trim()){o.text=val.trim();o.name=o.text.slice(0,40);o.w=Math.max(.2,o.text.length*o.size*.61);}
     }
-    this.changed();
+    this.changed(true);
   }
   calibrated(measured){
     const o=this.chosen[0],u=this.d.unit;
@@ -230,7 +249,7 @@ class Editor {
   }
   group(){
     const chosen=this.chosen;
-    if(chosen.length<2)return;
+    if(chosen.length<2||!this.available())return;
     const b=bounds(chosen,true);
     const g=create('group',this.active,{...b,baseW:b.w||1,baseH:b.h||1,strokeWidth:0,
       children:chosen.map(o=>({...o,x:o.x-b.x,y:o.y-b.y}))});
@@ -391,7 +410,8 @@ class Editor {
       case 'units':popup(Object.entries(unitNames).map(([v,name])=>['unit:'+v,name,null,null,v===d.unit]));break;
       case 'unit':d.unit=arg;this.changed();break;
       case 'toggle':{
-        const target=['showArea','bold'].includes(arg)?o:d;
+        const target=['showArea','showDimensions','bold'].includes(arg)?o:d;
+        if(['showArea','showDimensions'].includes(arg)&&!o.size)o.size=b.dimensionStyle().size;
         target[arg]=!target[arg];this.changed();break;
       }
       case 'help':this.dialog('Keyboard shortcuts','Keyboard',shortcuts());break;
@@ -473,10 +493,8 @@ class Editor {
     });
     $('#properties').addEventListener('change',e=>{
       if(!e.target.dataset.key)return;
-      const fields=[...$('#properties').querySelectorAll('input')],i=fields.indexOf(document.activeElement);
       try{this.updateProperty(e.target.dataset.key,e.target.value);}
-      catch(err){this.notice(err.message);this.sidebar();}
-      if(i>=0&&document.activeElement===document.body)$('#properties').querySelectorAll('input')[i]?.focus();
+      catch(err){this.notice(err.message);this.syncFields();}
     });
     $('#properties').addEventListener('focusin',e=>{if(e.target.type==='text')e.target.select();});
     $('#toolbar').addEventListener('pointerover',e=>{
@@ -515,7 +533,8 @@ class Editor {
     const k=e.key.toLowerCase(),ctrl=e.ctrlKey||e.metaKey,b=this.board;
     if(e.target.matches('input,select,textarea')){
       if(k==='enter'){e.preventDefault();e.target.blur();$('#stage').focus();}
-      if(k==='escape'){e.preventDefault();this.sidebar();$('#stage').focus();}
+      if(k==='escape'){e.preventDefault();e.target.value=e.target.defaultValue;this.sidebar();$('#stage').focus();}
+      if(ctrl&&k==='s'){e.preventDefault();e.target.blur();this.run(e.shiftKey?'projectFile':'save');}
       return;
     }
     if(k==='escape'){

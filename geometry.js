@@ -18,7 +18,11 @@ export const isLinear = o => ['wall','line','dimension'].includes(o.type);
 export const normalize = a => (a%360+360)%360;
 export const esc = s => String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
 export const asUnit = (m,u='m') => round(m * units[u],5);
-export const label = (m,u='m') => asUnit(m,u).toFixed(u==='mm'?0:u==='cm'?1:2)+' '+u;
+export function label(m,u='m') {
+  const decimals=u==='mm'?0:u==='cm'?1:2;
+  const n=round(asUnit(m,u),decimals+1);
+  return n.toFixed(n===round(n,decimals)?decimals:decimals+1)+' '+u;
+}
 export const paperSize = (m,scale) => round(m*1000/scale);
 export const formatArea = (sq,u) => round(sq*units[u]**2,3)+' '+u+'²';
 
@@ -66,11 +70,21 @@ export function corners(o,pad=0) {
     const off=o.offset||0,extra=(o.size||0.22)*1.6;
     y+=Math.min(0,off)-extra;
     h=Math.abs(off)+2*extra;
+    const margin=Math.max(0,extra*1.6-w/2);
+    x-=margin;w+=2*margin;
   }
   return [{x:x-pad,y:y-pad},{x:x+w+pad,y:y-pad},{x:x+w+pad,y:y+h+pad},{x:x-pad,y:y+h+pad}].map(p=>a?rotate(p,center(o),a):p);
 }
 export function bounds(items,stroke=false) {
-  return items.length?box(items.flatMap(o=>corners(o,stroke?(o.strokeWidth||0)/2:0))):{x:0,y:0,w:14,h:9};
+  if(!items.length)return {x:0,y:0,w:14,h:9};
+  return box(items.flatMap(o=>{
+    const pad=stroke?(o.strokeWidth||0)/2:0;
+    if(!stroke||!o.showDimensions)return corners(o,pad);
+    return corners(o,pad+dimensionSize(o)*4.5);
+  }));
+}
+export function dimensionSize(o) {
+  return Math.min(o.size||.22,Math.max(.001,Math.min(o.w,o.h)/3.7));
 }
 export function pointsShape(points) {
   const b=box(points);
@@ -89,7 +103,7 @@ export function polygonArea(o) {
 }
 export function fitStep(target) {
   const exp=10**Math.floor(Math.log10(target));
-  return [1,2,5,10].find(n=>n*exp>=target-1e-10)*exp;
+  return ([1,2,5,10].find(n=>n*exp>=target-1e-10)||10)*exp;
 }
 export function create(type,layer,fields) {
   const linear=['line','dimension','wall','path'].includes(type);

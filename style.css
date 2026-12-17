@@ -163,3 +163,6 @@ dialog .actions{display:flex;justify-content:end;gap:9px;margin-top:22px}
 @media print{body>*:not(#print){display:none!important}body{overflow:visible;height:auto}#print{display:block!important;position:static}}
 
 .row>.selectBtn{overflow:hidden;text-overflow:ellipsis}.grid2.gap+.row,.grid2.gap+.check{margin-top:11px}#panel .split button{padding:0 6px;font-size:12px}.menu button:only-child{width:100%}#drawing [data-id]{cursor:inherit}#stage[style*="default"] #drawing [data-id]{cursor:move}
+dialog label.dimOption{display:flex;align-items:center;gap:8px;margin-top:16px;cursor:pointer}
+dialog .dimOption input{width:15px;height:15px;margin:0;accent-color:var(--blue)}
+#properties .field input:focus{box-shadow:none}

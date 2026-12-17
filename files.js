@@ -1,4 +1,4 @@
-import {blank,create,uid,names,units,number,esc} from './geometry.js';
+import {blank,create,uid,names,units,number,esc,lineBetween,pointsShape} from './geometry.js';
 import {symbols} from './symbols.js';
 import {ns,nsHeader} from './render.js';
 
@@ -95,14 +95,67 @@ export function readSVG(raw,scale) {
   if (s>=1&&s<=100000) scale=s;
   const width=(w|| (h?h*v[2]/v[3]:v[2]*25.4/96))*scale/1000;
   const height=h?h*scale/1000:width*v[3]/v[2];
+  if(!v.every(n=>Math.abs(n)<1e15)||v[2]<1e-12||v[3]<1e-12||![width,height].every(n=>Number.isFinite(n)&&n>0))
+    throw Error('This SVG has an invalid page size or viewBox.');
   return {...safe,view:v,width,height,scale};
 }
-function measureMarkup(markup) {
+function nativeShape(svg,part,o,sx,sy) {
+  const elements=svg.querySelectorAll('rect, circle, ellipse, path, text, line, polygon, polyline, use');
+  if (elements.length!==1) return;
+  const el=elements[0],tag=el.localName;
+  if (tag==='path'||tag==='use'||(tag==='rect'&&(el.rx.baseVal.value||el.ry.baseVal.value))) return;
+  if (el.closest('[clip-path],[mask],[filter],[marker-start],[marker-end]')) return;
+  const cs=getComputedStyle(el);
+  const cssColor=value=>{
+    if(value==='none') return 'none';
+    const match=value.match(/^rgb\((\d+),\s*(\d+),\s*(\d+)\)$/);
+    if(match) return '#'+match.slice(1).map(n=>Number(n).toString(16).padStart(2,'0')).join('');
+  };
+  const fill=cssColor(cs.fill),stroke=cssColor(cs.stroke);
+  if (!fill||!stroke||cs.strokeDasharray!=='none'||cs.vectorEffect!=='none'||
+      +cs.fillOpacity!==1||+cs.strokeOpacity!==1||cs.visibility!=='visible'||cs.display==='none') return;
+  const m=el.getCTM();
+  if(!m)return;
+  const xScale=Math.hypot(m.a*sx,m.b*sy),yScale=Math.hypot(m.c*sx,m.d*sy);
+  if(!xScale||!yScale||Math.abs(m.a*m.c*sx*sx+m.b*m.d*sy*sy)>xScale*yScale*.00001)return;
+  const rotation=Math.atan2(m.b*sy,m.a*sx)*180/Math.PI;
+  const map=(x,y)=>({x:o.x+(m.a*x+m.c*y+m.e-o.view[0])*sx,y:o.y+(m.b*x+m.d*y+m.f-o.view[1])*sy});
+  const b=el.getBBox(),c=map(b.x+b.width/2,b.y+b.height/2);
+  const w=xScale*b.width,h=yScale*b.height;
+  const strokeWidth=stroke==='none'?0:parseFloat(cs.strokeWidth)*xScale;
+  if(strokeWidth&&Math.abs(xScale-yScale)>xScale*.0001)return;
+  let opacity=o.opacity;
+  for(let n=el;n!==svg;n=n.parentNode)opacity*=+getComputedStyle(n).opacity;
+  const fields={fill,stroke,strokeWidth,opacity,x:c.x-w/2,y:c.y-h/2,w,h,angle:rotation};
+  let type=tag;
+  if (tag==='circle')type='ellipse';
+  if(tag==='line') {
+    if(!strokeWidth)return;
+    const a=map(el.x1.baseVal.value,el.y1.baseVal.value),z=map(el.x2.baseVal.value,el.y2.baseVal.value);
+    Object.assign(fields,lineBetween(a,z));
+  } else if(tag==='polygon'||tag==='polyline') {
+    if(tag==='polyline'&&fill!=='none')return;
+    if(tag==='polyline')type='path';
+    const points=Array.from(el.points,p=>map(p.x,p.y));
+    if(points.length<2)return;
+    Object.assign(fields,pointsShape(points));
+  } else if(tag==='text') {
+    if(el.children.length||strokeWidth||cs.writingMode!=='horizontal-tb'||m.a*m.d<m.c*m.b)return;
+    const size=parseFloat(cs.fontSize)*yScale;
+    if(!(size>0))return;
+    Object.assign(fields,{text:el.textContent,size,bold:Number(cs.fontWeight)>=600});
+  }
+  const name=part.id.replace(/^sf_local_/,'')||fields.text||names[type];
+  return create(type,o.layer,{...fields,name});
+}
+function measureMarkup(markup,part,o,sx,sy) {
   const svg=document.createElementNS(ns,'svg');
-  svg.style.cssText='position:fixed;left:-200vw;opacity:0;pointer-events:none';
+  svg.style.cssText='position:fixed;left:-200vw;opacity:0;pointer-events:none;font-family:Arial,sans-serif';
+  svg.setAttribute('width',o.view[2]);
+  svg.setAttribute('height',o.view[3]);
   svg.innerHTML=markup;
   document.body.append(svg);
-  try {return svg.getBBox();} finally {svg.remove();}
+  try {return [svg.getBBox(),nativeShape(svg,part,o,sx,sy)];} finally {svg.remove();}
 }
 export function separateArt(o) {
   const root=parseXml('<svg '+nsHeader+'>'+o.markup+'</svg>');
@@ -112,7 +165,7 @@ export function separateArt(o) {
     if (parts.length!==1 || !['g','svg'].includes(parts[0].localName)) break;
     parent=parts[0];
   } while (true);
-  if (parts.length<2) throw Error('This vector has no more groups to separate.');
+  if (!parts.length) throw Error('This vector has no more groups to separate.');
   if (parts.length>1500) throw Error('This group has more than 1,500 parts. Simplify the SVG first.');
   const [x,y,w,h]=o.view,sx=o.w/w,sy=o.h/h;
   const anchor=document.createComment('part');
@@ -123,7 +176,9 @@ export function separateArt(o) {
   const objects=[];
   for(const part of parts) {
     const markup=template.replace('<!--part-->',()=>part.outerHTML);
-    const b=measureMarkup(markup);
+    const [b,native]=measureMarkup(markup,part,o,sx,sy);
+    if(native){objects.push(native);continue;}
+    if(parts.length===1)throw Error('This vector has no more editable groups.');
     if (!b.width&&!b.height) continue;
     const bw=b.width||.001,bh=b.height||.001;
     objects.push(create('art',o.layer,{markup,name:part.id?.replace(/^sf_local_/,'')||'SVG '+part.localName,
@@ -150,7 +205,7 @@ export function readProject(text) {
   const cleanItem=(o,depth=0)=>{
     check(depth<40&&Object.hasOwn(names,o.type)&&typeof o.type==='string'&&color(o.fill)&&color(o.stroke));
     if (!depth) check(ids.has(o.layer));
-    const a=create(o.type,o.layer,{name:String(o.name).slice(0,100),fill:o.fill,stroke:o.stroke,flipX:!!o.flipX,flipY:!!o.flipY,showArea:!!o.showArea});
+    const a=create(o.type,o.layer,{name:String(o.name).slice(0,100),fill:o.fill,stroke:o.stroke,flipX:!!o.flipX,flipY:!!o.flipY,showArea:!!o.showArea,showDimensions:!!o.showDimensions});
     for (const key of ['x','y','w','h','angle','opacity','strokeWidth','size','offset','area','baseW','baseH']) {
       if(o[key]!==undefined) a[key]=number(o[key],-1e10,1e10);
     }
@@ -163,6 +218,7 @@ export function readProject(text) {
     }
     if(o.type==='art') {
       check(Array.isArray(o.view)&&o.view.length===4&&o.view.every(Number.isFinite)&&o.view[2]>0&&o.view[3]>0);
+      check(o.view.every(n=>Math.abs(n)<1e15)&&o.view[2]>=1e-12&&o.view[3]>=1e-12);
       a.view=o.view;
       a.markup=sanitize(parseXml('<svg '+nsHeader+'>'+o.markup+'</svg>')).markup;
     }

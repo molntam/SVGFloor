@@ -49,6 +49,7 @@ export function inspector(d,chosen) {
     if (o.type==='dimension') html+=row('Line offset',value('offset',o.offset||0))+row('Text size',value('size',o.size));
     const area=polygonArea(o);
     if(area!==null) html+='<div class="meta">Area<strong>'+formatArea(area,u)+'</strong></div>'+toggle('showArea',o.showArea,'Label area');
+    if(['rect','ellipse'].includes(o.type)) html+=toggle('showDimensions',o.showDimensions,'Show dimensions');
     if(o.type==='text'&&o.area!=null) html+=row('Area label',field('area',o.area,'m²'));
     if (o.type==='text') html+=toggle('bold',o.bold,'Bold');
     html+='<hr>';

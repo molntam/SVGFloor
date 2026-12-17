@@ -257,7 +257,7 @@ export class Board {
       const type=drag.tool==='calibrate'?'dimension':drag.tool;
       if(['line','wall','dimension'].includes(type)) {
         if(e.shiftKey)b=constrain(a,b);
-        this.preview=create(type,app.active,{...lineBetween(a,b),offset:0,size:.22});
+        this.preview=create(type,app.active,{...lineBetween(a,b),offset:0,...(type==='dimension'?this.dimensionStyle():{})});
       } else {
         if(e.shiftKey){
           const d=Math.max(Math.abs(b.x-a.x),Math.abs(b.y-a.y));
@@ -268,6 +268,10 @@ export class Board {
       this.info(p,this.sizeText(this.preview));
     }
     this.overlay();
+  }
+  dimensionStyle(){
+    const size=round(clamp(13/this.k,.012,25),4);
+    return {size,strokeWidth:round(size/14,5)};
   }
   sizeText(o){return isLinear(o)?label(o.w,this.d.unit):label(o.w,this.d.unit)+' × '+label(o.h,this.d.unit);}
   resize(d,raw,e){
@@ -329,7 +333,7 @@ export class Board {
         let shape=preview;
         if(!d.moved){
           if(!this.points.length){this.points=[a];this.overlay();return;}
-          shape=create('dimension',app.active,{...lineBetween(this.points[0],e.shiftKey?constrain(this.points[0],a):a),offset:0,size:.22});
+          shape=create('dimension',app.active,{...lineBetween(this.points[0],e.shiftKey?constrain(this.points[0],a):a),offset:0,...this.dimensionStyle()});
         }
         this.points=[];this.hover=null;this.overlay();
         if(!shape?.w)return;
